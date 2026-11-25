@@ -1,0 +1,13 @@
+# 示例：aigate 上的图生视频。allowInput 模板见 aigate_i2v.allow_input.json
+id: aigate_i2v
+version: 1
+allow_input: aigate_i2v.allow_input.json
+step_kind: video
+max_parallel: 2
+
+slots:
+  first_frame: { input: "image", max: 1 }
+  last_frame:  { input: "image", max: 1 }
+
+aspects: ["16:9", "9:16"]
+durations: [5]

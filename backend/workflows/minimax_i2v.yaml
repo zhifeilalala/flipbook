@@ -1,0 +1,29 @@
+# 示例：图生视频。节点号要改成你自己导出的工作流里的节点号。
+# 对应的 minimax_i2v.json 需要你在 ComfyUI 里「导出 (API)」后放到这个目录。
+id: minimax_i2v
+version: 1
+workflow: minimax_i2v.json
+step_kind: video
+max_parallel: 1
+
+slots:
+  first_frame: { node: "12", input: "image" }          # LoadImage 节点
+  # character: { nodes: ["31", "32"], input: "image" } # 两张角色参考图
+
+params:
+  prompt:   { node: "6",  input: "text" }              # 正向提示词
+  negative: { node: "7",  input: "text" }              # 反向提示词
+  seed:     { node: "3",  input: "seed" }              # 采样器
+  duration: { node: "20", input: "length", transform: "sec*24+1" }
+  width:    { node: "20", input: "width" }
+  height:   { node: "20", input: "height" }
+
+aspect_sizes:
+  "16:9": [1280, 720]
+  "9:16": [720, 1280]
+  "1:1":  [960, 960]
+
+durations: [4, 6]
+
+outputs:
+  video: { node: "40" }                                # 保存视频的节点

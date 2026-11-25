@@ -1,0 +1,259 @@
+{
+  "$defs": {
+    "DialogueIn": {
+      "properties": {
+        "character": {
+          "default": "",
+          "title": "Character",
+          "type": "string"
+        },
+        "line": {
+          "title": "Line",
+          "type": "string"
+        }
+      },
+      "required": [
+        "line"
+      ],
+      "title": "DialogueIn",
+      "type": "object"
+    },
+    "EntityIn": {
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "EntityIn",
+      "type": "object"
+    },
+    "ProjectIn": {
+      "properties": {
+        "name": {
+          "default": "未命名项目",
+          "title": "Name",
+          "type": "string"
+        },
+        "aspect": {
+          "default": "16:9",
+          "title": "Aspect",
+          "type": "string"
+        },
+        "style": {
+          "default": "",
+          "title": "Style",
+          "type": "string"
+        }
+      },
+      "title": "ProjectIn",
+      "type": "object"
+    },
+    "SceneIn": {
+      "properties": {
+        "code": {
+          "default": "",
+          "title": "Code",
+          "type": "string"
+        },
+        "heading": {
+          "default": "",
+          "title": "Heading",
+          "type": "string"
+        },
+        "time": {
+          "default": "",
+          "title": "Time",
+          "type": "string"
+        },
+        "interior": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interior"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location"
+        },
+        "shots": {
+          "items": {
+            "$ref": "#/$defs/ShotIn"
+          },
+          "minItems": 1,
+          "title": "Shots",
+          "type": "array"
+        }
+      },
+      "required": [
+        "shots"
+      ],
+      "title": "SceneIn",
+      "type": "object"
+    },
+    "ShotIn": {
+      "properties": {
+        "code": {
+          "default": "",
+          "title": "Code",
+          "type": "string"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration"
+        },
+        "camera": {
+          "default": "",
+          "title": "Camera",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "characters": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Characters",
+          "type": "array"
+        },
+        "props": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Props",
+          "type": "array"
+        },
+        "dialogue": {
+          "items": {
+            "$ref": "#/$defs/DialogueIn"
+          },
+          "title": "Dialogue",
+          "type": "array"
+        },
+        "sfx": {
+          "default": "",
+          "title": "Sfx",
+          "type": "string"
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt"
+        },
+        "image_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image Prompt"
+        },
+        "negative": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Negative"
+        }
+      },
+      "title": "ShotIn",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "format": {
+      "const": "flipbook.shotlist/1",
+      "default": "flipbook.shotlist/1",
+      "title": "Format",
+      "type": "string"
+    },
+    "project": {
+      "$ref": "#/$defs/ProjectIn"
+    },
+    "characters": {
+      "items": {
+        "$ref": "#/$defs/EntityIn"
+      },
+      "title": "Characters",
+      "type": "array"
+    },
+    "locations": {
+      "items": {
+        "$ref": "#/$defs/EntityIn"
+      },
+      "title": "Locations",
+      "type": "array"
+    },
+    "props": {
+      "items": {
+        "$ref": "#/$defs/EntityIn"
+      },
+      "title": "Props",
+      "type": "array"
+    },
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/SceneIn"
+      },
+      "minItems": 1,
+      "title": "Scenes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "scenes"
+  ],
+  "title": "Flipbook 分镜导入格式 flipbook.shotlist/1",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

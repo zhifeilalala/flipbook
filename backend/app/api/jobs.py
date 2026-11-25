@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import asyncio
+
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import bad_request, get_session, get_state, not_found
+from app.api.schemas import JobOut, ProviderOut
+from app.db.models import Job, Project, Scene, Shot, Take
+from app.state import AppState
+
+router = APIRouter(tags=["jobs"])
+
+
+@router.get("/jobs", response_model=list[JobOut])
+async def list_jobs(status: str | None = None, limit: int = 100, s: AsyncSession = Depends(get_session)):
+    stmt = select(Job)
+    if status:
+        stmt = stmt.where(Job.status.in_(status.split(",")))
+    jobs = (await s.execute(stmt.order_by(Job.created_at.desc()).limit(min(limit, 500)))).scalars().all()
+    take_ids = [j.payload.get("take_id") for j in jobs if j.payload.get("take_id")]
+    info = {row[0]: row[1:] for row in (await s.execute(
+        select(Take.id, Take.number, Shot.id, Shot.code, Scene.code, Project.id, Project.name)
+        .join(Shot, Shot.id == Take.shot_id).join(Scene, Scene.id == Shot.scene_id)
+        .join(Project, Project.id == Scene.project_id).where(Take.id.in_(take_ids))
+    )).all()} if take_ids else {}
+    out = []
+    for j in jobs:
+        item = JobOut.model_validate(j)
+        row = info.get(j.payload.get("take_id"))
+        if row:
+            number, shot_id, shot_code, scene_code, project_id, project_name = row
+            item.label = f"{project_name} · {scene_code} / {shot_code} · T{number}"
+            item.project_id, item.shot_id = project_id, shot_id
+        out.append(item)
+    return out
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=JobOut)
+async def cancel_job(job_id: str, s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
+    job = await s.get(Job, job_id)
+    if job is None:
+        raise not_found("任务")
+    if job.status not in ("queued", "running"):
+        raise bad_request("任务已经结束")
+    if job.external_id and job.provider:
+        try:
+            await state.registry.get(job.provider).cancel(job.external_id)
+        except Exception:  # noqa: BLE001 —— 取消失败也在本地标记取消
+            pass
+    job.status = "canceled"
+    take = await s.get(Take, job.payload.get("take_id"))
+    if take:
+        take.status = "canceled"
+    await s.commit()
+    state.bus.publish("job.canceled", job_id=job.id, take_id=take.id if take else None)
+    return job
+
+
+@router.post("/jobs/{job_id}/retry", response_model=JobOut)
+async def retry_job(job_id: str, s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
+    job = await s.get(Job, job_id)
+    if job is None:
+        raise not_found("任务")
+    if job.status not in ("failed", "canceled"):
+        raise bad_request("只有失败或取消的任务可以重试")
+    job.status, job.external_id, job.attempts, job.error, job.progress, job.next_check_at = (
+        "queued", None, 0, None, None, None)
+    take = await s.get(Take, job.payload.get("take_id"))
+    if take:
+        take.status = "queued"
+    await s.commit()
+    state.bus.publish("job.progress", job_id=job.id, status=job.status, take_id=take.id if take else None)
+    return job
+
+
+@router.get("/providers", response_model=list[ProviderOut])
+async def list_providers(state: AppState = Depends(get_state)):
+    async def one(p):
+        try:
+            h = await asyncio.wait_for(p.health(), timeout=8)
+        except Exception as e:  # noqa: BLE001
+            h = type("H", (), {"ok": False, "message": f"检查失败：{e}"})()
+        caps = p.capabilities().model_dump(mode="json")
+        return ProviderOut(id=p.id, name=p.name, ok=h.ok, message=h.message, capabilities=caps)
+
+    out = list(await asyncio.gather(*(one(p) for p in state.registry)))
+    for pid, err in state.registry.errors.items():
+        out.append(ProviderOut(id=pid, name=pid, ok=False, message=err))
+    return out
+
+
+@router.websocket("/events")
+async def events(ws: WebSocket):
+    state: AppState = ws.app.state.fb
+    await ws.accept()
+    q = state.bus.subscribe()
+    try:
+        while True:
+            event = await q.get()
+            await ws.send_json(event)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        state.bus.unsubscribe(q)

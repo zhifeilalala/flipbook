@@ -1,0 +1,222 @@
+"""端到端：用 Mock 模型走完「建镜头 → 生成 → 轮询 → 下载 → 入库 → 选定」。
+
+需要装好依赖（pip install -e ".[dev]"）和 ffmpeg；缺了会自动跳过。
+"""
+import asyncio
+import shutil
+
+import pytest
+
+pytest.importorskip("sqlalchemy")
+pytest.importorskip("aiosqlite")
+pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="需要 ffmpeg")
+
+
+def write_config(tmp_path):
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(
+        '[database]\nurl = "sqlite+aiosqlite:///./data/t.db"\n'
+        '[storage]\nroot = "./data/storage"\n'
+        '[worker]\npoll_interval = 0.2\n'
+        '[[providers]]\nid = "mock"\nadapter = "mock"\ndelay = 0.6\n',
+        encoding="utf-8",
+    )
+    return cfg
+
+
+def test_generate_with_mock(tmp_path):
+    from app.config import load_settings
+    from app.db.models import Asset, Lineage, Project, Scene, Shot, Take
+    from app.domain.assets import ingest_file
+    from app.domain.generation import enqueue_generation
+    from app.state import build_state
+    from sqlalchemy import select
+
+    async def run():
+        state = await build_state(load_settings(write_config(tmp_path)))
+        async with state.sessionmaker() as s:
+            p = Project(name="测试")
+            s.add(p)
+            await s.flush()
+            sc = Scene(project_id=p.id, code="1-1")
+            s.add(sc)
+            await s.flush()
+            shot = Shot(scene_id=sc.id, code="S01", description="甲虫啃叶", duration=4)
+            s.add(shot)
+            ref = tmp_path / "k2.png"
+            ref.write_bytes(b"\x89PNG fake")
+            a = await ingest_file(s, state.storage, ref, project_id=p.id)
+            await s.flush()
+            takes = await enqueue_generation(s, state.registry, shot, provider_id="mock", count=2, seed=10,
+                                             aspect="16:9", slots={"first_frame": [a.id]})
+            await s.commit()
+            ids, shot_id, ref_id = [t.id for t in takes], shot.id, a.id
+
+        await state.worker.run_until_idle(timeout=60)
+
+        async with state.sessionmaker() as s:
+            takes = [await s.get(Take, i) for i in ids]
+            assert [t.status for t in takes] == ["done", "done"]
+            assert [t.seed for t in takes] == [10, 11]
+            out = await s.get(Asset, takes[0].output_asset_id)
+            assert out.kind == "video" and out.source == "generated"
+            assert state.storage.local_path(out.storage_key).exists()
+            lin = (await s.execute(select(Lineage).where(Lineage.take_id == ids[0]))).scalars().all()
+            assert [(x.parent_asset_id, x.role) for x in lin] == [(ref_id, "first_frame")]
+            assert (await s.get(Shot, shot_id)).status == "review"
+        await state.engine.dispose()
+
+    asyncio.run(run())
+
+
+def test_api_smoke(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    monkeypatch.setenv("FLIPBOOK_CONFIG", str(write_config(tmp_path)))
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        assert c.get("/api/v1/health").json() == {"ok": True}
+        assert c.get("/api/v1/providers").json()[0]["id"] == "mock"
+        p = c.post("/api/v1/projects", json={"name": "API 测试"}).json()
+        shot = c.post(f"/api/v1/projects/{p['id']}/shots", json={"description": "测试镜头", "duration": 4}).json()
+        assert shot["code"] == "S01"
+        bad = c.post(f"/api/v1/shots/{shot['id']}/generate", json={"provider": "nope"})
+        assert bad.status_code == 400 and bad.json()["code"] == "generation_rejected"
+        takes = c.post(f"/api/v1/shots/{shot['id']}/generate", json={"provider": "mock", "count": 1}).json()
+        assert takes[0]["status"] == "queued"
+        for _ in range(100):
+            t = c.get(f"/api/v1/shots/{shot['id']}/takes").json()[0]
+            if t["status"] in ("done", "failed"):
+                break
+            asyncio.run(asyncio.sleep(0.1))
+        assert t["status"] == "done", t
+        assert c.get(t["output"]["url"]).status_code == 200
+        sel = c.post(f"/api/v1/shots/{shot['id']}/select", json={"take_id": t["id"]}).json()
+        assert sel["selected_take_id"] == t["id"] and sel["status"] == "selected"
+        projects = c.get("/api/v1/projects").json()
+        assert projects[0]["shot_count"] == 1 and projects[0]["selected_count"] == 1
+        assert projects[0]["cover_url"]
+
+        # 分镜导入：新建项目，再合并一次（只更新文字，不重复建镜头）
+        from pathlib import Path
+
+        example = (Path(__file__).resolve().parents[2] / "schemas" / "shotlist.example.json").read_text(encoding="utf-8")
+        r = c.post("/api/v1/projects/import", json="```json\n" + example + "\n```")
+        assert r.status_code == 201, r.text
+        res = r.json()
+        assert (res["scenes_created"], res["shots_created"], res["entities_created"]) == (1, 3, 3)
+        again = c.post(f"/api/v1/projects/{res['project_id']}/import", content=example,
+                       headers={"content-type": "application/json"}).json()
+        assert (again["shots_created"], again["shots_updated"]) == (0, 3)
+        scenes = c.get(f"/api/v1/projects/{res['project_id']}/scenes").json()
+        assert [x["code"] for x in scenes[0]["shots"]] == ["S01", "S02", "S03"]
+        assert scenes[0]["shots"][2]["characters"] == ["博士", "小北"]
+        bad = c.post("/api/v1/projects/import", json={"scenes": [{"shots": [{"description": ""}]}]})
+        assert bad.status_code == 400 and bad.json()["code"] == "invalid_shotlist"
+    get_settings.cache_clear()
+
+
+def test_connections_api(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    monkeypatch.setenv("FLIPBOOK_CONFIG", str(write_config(tmp_path)))
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        cfgs = c.get("/api/v1/provider-configs").json()
+        assert [x["id"] for x in cfgs] == ["mock"]          # 从 config.toml 导入了一次
+
+        k = c.post("/api/v1/credentials", json={"name": "我的 aigate", "secret": "Bearer sk-test-123456789"}).json()
+        assert k["hint"] == "6789" and "secret" not in k
+        assert c.get("/api/v1/credentials").json()[0]["hint"] == "6789"
+
+        bad = c.post("/api/v1/provider-configs", json={"adapter": "aigate_studio", "name": "x", "settings": {}})
+        assert bad.status_code == 400                     # 没选密钥
+
+        m = c.post("/api/v1/provider-configs", json={"adapter": "mock", "name": "第二个 Mock", "settings": {"delay": 1}}).json()
+        assert m["id"].startswith("mock_") and m["capabilities"]
+        assert len(c.get("/api/v1/providers").json()) == 2
+
+        off = c.patch(f"/api/v1/provider-configs/{m['id']}", json={"enabled": False}).json()
+        assert off["enabled"] is False and off["capabilities"] is None
+        assert len(c.get("/api/v1/providers").json()) == 1
+        assert c.post(f"/api/v1/provider-configs/{m['id']}/test").json()["ok"] is False
+
+        assert c.delete(f"/api/v1/provider-configs/{m['id']}").status_code == 204
+        assert c.delete(f"/api/v1/credentials/{k['id']}").status_code == 204
+    get_settings.cache_clear()
+
+
+def test_library_api(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    monkeypatch.setenv("FLIPBOOK_CONFIG", str(write_config(tmp_path)))
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        p = c.post("/api/v1/projects", json={"name": "素材库测试"}).json()
+        shot = c.post(f"/api/v1/projects/{p['id']}/shots", json={"description": "x", "duration": 4}).json()
+        img = c.post("/api/v1/assets", files={"file": ("博士正面.png", b"\x89PNG fake", "image/png")},
+                     data={"project_id": p["id"]}).json()
+        e = c.post("/api/v1/entities", json={"kind": "character", "name": "博士", "project_id": p["id"]}).json()
+        e = c.put(f"/api/v1/entities/{e['id']}/images", json={"images": [{"asset_id": img["id"], "role": "front"}]}).json()
+        assert e["version"] == 2 and e["images"][0]["role"] == "front" and e["cover_url"]
+
+        inp = c.put(f"/api/v1/shots/{shot['id']}/inputs",
+                    json={"slots": {"reference": [f"entity:{e['id']}", f"asset:{img['id']}"]}}).json()
+        assert [x["type"] for x in inp["reference"]] == ["entity", "asset"]
+
+        summary = c.get(f"/api/v1/library/summary?project_id={p['id']}").json()
+        assert summary["entities"]["character"] == 1 and summary["assets"]["image"] == 1
+
+        d = c.get(f"/api/v1/assets/{img['id']}/detail").json()
+        assert d["entities"][0]["name"] == "博士" and d["referenced_in"][0]["shot_code"].endswith(shot["code"])
+
+        g = c.patch(f"/api/v1/entities/{e['id']}", json={"move_scope": True, "project_id": None}).json()
+        assert g["project_id"] is None
+        assert c.delete(f"/api/v1/assets/{img['id']}").status_code == 204
+        assert c.get(f"/api/v1/shots/{shot['id']}/inputs").json()["reference"][0]["images"] == []
+        assert c.delete(f"/api/v1/entities/{e['id']}").status_code == 204
+    get_settings.cache_clear()
+
+
+def test_project_trash_and_purge(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    monkeypatch.setenv("FLIPBOOK_CONFIG", str(write_config(tmp_path)))
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        p = c.post("/api/v1/projects", json={"name": "要删的"}).json()
+        c.post(f"/api/v1/projects/{p['id']}/shots", json={"description": "x"})
+        c.post("/api/v1/assets", files={"file": ("a.png", b"\x89PNG purge", "image/png")}, data={"project_id": p["id"]})
+        c.post("/api/v1/entities", json={"kind": "character", "name": "甲", "project_id": p["id"]})
+        assert c.delete(f"/api/v1/projects/{p['id']}/purge").status_code == 400      # 要先移到最近删除
+        assert c.delete(f"/api/v1/projects/{p['id']}").status_code == 204
+        assert [x["id"] for x in c.get("/api/v1/projects/trash/list").json()] == [p["id"]]
+        assert c.get("/api/v1/entities?scope=project").json() == []
+        r = c.delete(f"/api/v1/projects/{p['id']}/purge").json()
+        assert r["shots"] == 1 and r["entities"] == 1 and r["assets"] == 1 and r["files_removed"] >= 1
+        assert c.get("/api/v1/projects/trash/list").json() == []
+    get_settings.cache_clear()

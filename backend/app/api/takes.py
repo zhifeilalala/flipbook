@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.assets import asset_out
+from app.api.deps import bad_request, get_session, get_state, not_found
+from app.api.schemas import GenerateRequest, SelectTake, ShotOut, TakeOut
+from app.db.models import Asset, Job, Project, Scene, Shot, Take
+from app.domain.generation import GenerationError, enqueue_generation
+from app.state import AppState
+
+router = APIRouter(tags=["takes"])
+
+
+def take_out(t: Take, asset: Asset | None, state: AppState, selected_id: str | None,
+             job: Job | None = None) -> TakeOut:
+    out = TakeOut.model_validate(t)
+    out.output = asset_out(asset, state) if asset else None
+    out.selected = t.id == selected_id
+    if job is not None:
+        out.progress = job.progress
+        out.error_message = (job.error or {}).get("message")
+    return out
+
+
+@router.post("/shots/{shot_id}/generate", response_model=list[TakeOut], status_code=202)
+async def generate(shot_id: str, body: GenerateRequest, s: AsyncSession = Depends(get_session),
+                   state: AppState = Depends(get_state)):
+    shot = await s.get(Shot, shot_id)
+    if shot is None:
+        raise not_found("镜头")
+    aspect = body.aspect
+    if aspect is None:
+        scene = await s.get(Scene, shot.scene_id)
+        project = await s.get(Project, scene.project_id) if scene else None
+        aspect = project.aspect if project else None
+    try:
+        takes = await enqueue_generation(
+            s, state.registry, shot, provider_id=body.provider, count=body.count, step_kind=body.step_kind,
+            prompt=body.prompt, negative=body.negative, duration=body.duration, aspect=aspect,
+            seed=body.seed, slots=body.slots, extra=body.extra, mode=body.mode,
+        )
+    except GenerationError as e:
+        raise bad_request(str(e), "generation_rejected") from e
+    await s.commit()
+    for t in takes:
+        state.bus.publish("take.created", take_id=t.id, shot_id=shot.id, job_id=t.job_id)
+    return [take_out(t, None, state, shot.selected_take_id) for t in takes]
+
+
+@router.get("/shots/{shot_id}/takes", response_model=list[TakeOut])
+async def list_takes(shot_id: str, s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
+    shot = await s.get(Shot, shot_id)
+    if shot is None:
+        raise not_found("镜头")
+    rows = (await s.execute(
+        select(Take, Asset, Job).outerjoin(Asset, Asset.id == Take.output_asset_id)
+        .outerjoin(Job, Job.id == Take.job_id)
+        .where(Take.shot_id == shot_id).order_by(Take.number)
+    )).all()
+    return [take_out(t, a, state, shot.selected_take_id, j) for t, a, j in rows]
+
+
+@router.post("/shots/{shot_id}/select", response_model=ShotOut)
+async def select_take(shot_id: str, body: SelectTake, s: AsyncSession = Depends(get_session),
+                      state: AppState = Depends(get_state)):
+    shot = await s.get(Shot, shot_id)
+    if shot is None:
+        raise not_found("镜头")
+    if body.take_id:
+        take = await s.get(Take, body.take_id)
+        if take is None or take.shot_id != shot_id:
+            raise bad_request("这条 Take 不属于这个镜头")
+        if take.status != "done":
+            raise bad_request("只能选定已完成的 Take")
+        shot.status = "selected"
+    else:
+        shot.status = "review"
+    shot.selected_take_id = body.take_id
+    await s.commit()
+    state.bus.publish("shot.updated", shot_id=shot.id, selected_take_id=shot.selected_take_id)
+    return shot
+
+
+@router.post("/takes/{take_id}/rerun", response_model=list[TakeOut], status_code=202)
+async def rerun(take_id: str, provider: str | None = None, s: AsyncSession = Depends(get_session),
+                state: AppState = Depends(get_state)):
+    """同样的参数（含 seed 和槽位）再跑一次；传 provider 就换模型重跑。"""
+    t = await s.get(Take, take_id)
+    if t is None:
+        raise not_found("Take")
+    shot = await s.get(Shot, t.shot_id)
+    p = t.params
+    slots = {k: [i["asset_id"] for i in v if i.get("asset_id")] for k, v in (p.get("slots") or {}).items()}
+    try:
+        takes = await enqueue_generation(
+            s, state.registry, shot, provider_id=provider or t.provider, count=1, step_kind=t.step_kind,
+            prompt=p.get("prompt_raw") or p.get("prompt"), negative=p.get("negative"), duration=p.get("duration"),
+            aspect=p.get("aspect"), seed=p.get("seed"), slots=slots, extra=p.get("extra") or {}, mode=p.get("mode"),
+        )
+    except GenerationError as e:
+        raise bad_request(str(e), "generation_rejected") from e
+    await s.commit()
+    return [take_out(x, None, state, shot.selected_take_id) for x in takes]
+
+
+# ---------------- 删除 ----------------
+
+async def _delete_take(s: AsyncSession, state: AppState, take: Take) -> None:
+    """删一条 Take：还在跑就先取消；成片没被别处用到就一起从素材库移走（软删除）。"""
+    from datetime import datetime, timezone
+
+    from app.db.models import EntityAsset, Lineage, ShotInput
+
+    job = await s.get(Job, take.job_id) if take.job_id else None
+    if job is not None:
+        if job.status in ("queued", "running"):
+            if job.external_id and job.provider:
+                try:
+                    await state.registry.get(job.provider).cancel(job.external_id)
+                except Exception:  # noqa: BLE001 —— 远端取消失败也照删
+                    pass
+            job.status = "canceled"      # 不删任务行，后台可能正拿着它
+        else:
+            await s.delete(job)
+
+    shot = await s.get(Shot, take.shot_id)
+    if shot is not None and shot.selected_take_id == take.id:
+        shot.selected_take_id = None
+        shot.status = "review"
+
+    for row in (await s.execute(select(Lineage).where(Lineage.take_id == take.id))).scalars().all():
+        await s.delete(row)
+
+    if take.output_asset_id:
+        aid = take.output_asset_id
+        used = (await s.execute(select(Lineage.id).where(Lineage.parent_asset_id == aid).limit(1))).first() \
+            or (await s.execute(select(ShotInput.id).where(ShotInput.asset_id == aid).limit(1))).first() \
+            or (await s.execute(select(EntityAsset.asset_id).where(EntityAsset.asset_id == aid).limit(1))).first()
+        asset = await s.get(Asset, aid)
+        if asset is not None and not used:
+            asset.deleted_at = datetime.now(timezone.utc)
+    await s.delete(take)
+
+
+@router.delete("/takes/{take_id}", status_code=204)
+async def delete_take(take_id: str, s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
+    take = await s.get(Take, take_id)
+    if take is None:
+        raise not_found("Take")
+    shot_id = take.shot_id
+    await _delete_take(s, state, take)
+    await s.commit()
+    state.bus.publish("shot.updated", shot_id=shot_id)
+
+
+@router.post("/shots/{shot_id}/takes/cleanup")
+async def cleanup_takes(shot_id: str, s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
+    """一键清掉这个镜头里失败和已取消的 Take。"""
+    rows = (await s.execute(select(Take).where(Take.shot_id == shot_id, Take.status.in_(("failed", "canceled"))))).scalars().all()
+    for t in rows:
+        await _delete_take(s, state, t)
+    await s.commit()
+    state.bus.publish("shot.updated", shot_id=shot_id)
+    return {"deleted": len(rows)}

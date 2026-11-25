@@ -1,0 +1,307 @@
+// 与 backend/app/api/schemas.py 一一对应。以后改成从 /openapi.json 自动生成。
+
+export interface Project {
+  id: string;
+  name: string;
+  aspect: string;
+  style_lock: Record<string, unknown>;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  shot_count: number;
+  selected_count: number;
+  total_duration: number;
+  cover_url: string | null;
+}
+
+export interface Dialogue {
+  character?: string;
+  line: string;
+}
+
+export interface Shot {
+  id: string;
+  scene_id: string;
+  order: number;
+  code: string;
+  description: string;
+  camera: string;
+  prompt: string;
+  negative: string | null;
+  duration: number | null;
+  sfx: string;
+  dialogue: Dialogue[];
+  characters: string[] | null;
+  props?: string[] | null;
+  image_prompt?: string | null;
+  status: string;
+  selected_take_id: string | null;
+  selected_url: string | null;
+  take_count: number;
+}
+
+export interface Scene {
+  id: string;
+  project_id: string;
+  order: number;
+  code: string;
+  heading: string;
+  time: string;
+  interior: boolean | null;
+  shots: Shot[];
+}
+
+export interface Asset {
+  id: string;
+  project_id: string | null;
+  kind: 'image' | 'video' | 'audio' | 'doc';
+  mime: string;
+  name: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  source: string;
+  tags: string[];
+  created_at: string;
+  url: string;
+  thumb_url: string | null;
+}
+
+export type TakeStatus = 'queued' | 'running' | 'done' | 'failed' | 'canceled';
+
+export interface Take {
+  id: string;
+  shot_id: string;
+  number: number;
+  step_kind: string;
+  provider: string;
+  workflow_version: string | null;
+  params: {
+    prompt?: string;
+    duration?: number | null;
+    aspect?: string | null;
+    seed?: number | null;
+    [k: string]: unknown;
+  };
+  seed: number | null;
+  status: TakeStatus;
+  job_id: string | null;
+  output_asset_id: string | null;
+  created_at: string;
+  output: Asset | null;
+  selected: boolean;
+  progress: number | null;
+  error_message: string | null;
+}
+
+export interface Job {
+  id: string;
+  kind: string;
+  provider: string | null;
+  status: TakeStatus;
+  progress: number | null;
+  external_id: string | null;
+  attempts: number;
+  error: { message?: string } | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  label: string | null;
+  project_id: string | null;
+  shot_id: string | null;
+}
+
+export interface Capabilities {
+  step_kinds: string[];
+  slots: Record<string, number>;
+  durations: number[];
+  aspects: string[];
+  max_parallel: number;
+  requires?: string[];
+}
+
+export interface Provider {
+  id: string;
+  name: string;
+  ok: boolean;
+  message: string;
+  capabilities: Capabilities | null;
+}
+
+export interface ImportResult {
+  project_id: string;
+  scenes_created: number;
+  shots_created: number;
+  shots_updated: number;
+  entities_created: number;
+}
+
+export interface GenerateBody {
+  provider: string;
+  count: number;
+  step_kind?: string;
+  prompt?: string;
+  negative?: string | null;
+  duration?: number | null;
+  aspect?: string | null;
+  seed?: number | null;
+  slots?: Record<string, string[]>;
+  mode?: string;
+}
+
+export interface ApiErrorBody {
+  code?: string;
+  message?: string;
+  detail?: unknown;
+}
+
+// ---- 模型与密钥 ----
+
+export interface Credential {
+  id: string;
+  kind: string;
+  name: string;
+  hint: string;
+  created_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+  used_by: string[];
+}
+
+export interface ProviderConfig {
+  id: string;
+  adapter: string;
+  adapter_label: string;
+  name: string;
+  enabled: boolean;
+  credential_id: string | null;
+  credential_name: string | null;
+  settings: Record<string, any>;
+  order: number;
+  error: string | null;
+  capabilities: Capabilities | null;
+  take_count: number;
+}
+
+export interface AdapterInfo {
+  adapter: string;
+  label: string;
+  credential: string | null;
+  description: string;
+}
+
+export interface AdapterCatalog {
+  adapters: AdapterInfo[];
+  credential_kinds: Record<string, string>;
+  aigate_sources: Record<string, string>;
+}
+
+export interface WorkflowField {
+  key: string;
+  node_key: string;
+  label: string;
+  type: 'string' | 'number' | 'enum' | 'image' | 'audio' | 'video';
+  optional: boolean;
+  default: unknown;
+  enums: { label: string; value: unknown }[];
+}
+
+export interface FieldMapping {
+  source: string;
+  value?: unknown;
+}
+
+export interface AigateApp {
+  app_id: string;
+  name: string;
+  intro: string;
+  image_url: string | null;
+  fields: WorkflowField[];
+  mapping: Record<string, FieldMapping>;
+  step_kind: string;
+  capabilities: Capabilities;
+}
+
+// ---- 素材库 ----
+
+export type EntityKind = 'character' | 'location' | 'style' | 'prop';
+
+export interface EntityImage {
+  asset: Asset;
+  role: string;
+  order: number;
+}
+
+export interface Entity {
+  id: string;
+  project_id: string | null;
+  kind: EntityKind;
+  name: string;
+  description: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  cover_url: string | null;
+  images: EntityImage[];
+  shot_count: number;
+}
+
+/** 镜头参考里的一项：素材，或设定（生成时展开成它的全部图片） */
+export interface InputItem {
+  type: 'asset' | 'entity';
+  id: string;
+  name: string;
+  kind: string;
+  thumb_url: string | null;
+  url: string | null;
+  images: Asset[];
+}
+
+export interface UsageItem {
+  project_id: string;
+  project_name: string;
+  shot_id: string;
+  shot_code: string;
+  take_number: number | null;
+  take_id: string | null;
+  asset: Asset | null;
+  role: string;
+}
+
+export interface AssetDetail {
+  asset: Asset;
+  generated_by: UsageItem | null;
+  inputs: UsageItem[];
+  used_by: UsageItem[];
+  referenced_in: UsageItem[];
+  entities: { id: string; name: string; kind: EntityKind; role: string }[];
+}
+
+export interface LibrarySummary {
+  entities: Record<EntityKind, number>;
+  assets: Record<'image' | 'video' | 'audio' | 'doc', number>;
+  generated: number;
+  kinds: Record<EntityKind, string>;
+  roles: Record<string, string>;
+}
+
+/** 分镜里写了、这个镜头需要的设定（只是提示，不会自动放进参考） */
+export interface NeedItem {
+  kind: EntityKind;
+  name: string;
+  entity_id: string | null;
+  image_count: number;
+  cover_url: string | null;
+  in_refs: boolean;
+}
+
+/** 待补清单的一行 */
+export interface NeedsRow {
+  kind: EntityKind;
+  name: string;
+  entity_id: string | null;
+  image_count: number;
+  cover_url: string | null;
+  shots: { id: string; code: string }[];
+}

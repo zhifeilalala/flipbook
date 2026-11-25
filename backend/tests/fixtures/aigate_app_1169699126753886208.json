@@ -1,0 +1,149 @@
+{
+ "appId": "1169699126753886208",
+ "appName": "大桶MiniMax（加速+二采）参考生视频",
+ "intro": "由up主大桶AI制作",
+ "allowInput": {
+  "115.inputs.aspect_ratio": "9:16",
+  "132.inputs.value": 5,
+  "138.inputs.value": "示例提示词"
+ },
+ "allowInputAlias": {},
+ "allowInputType": {
+  "115.inputs.aspect_ratio": {
+   "field": "aspect_ratio",
+   "alias": "视频比例",
+   "value": "9:16",
+   "editable": true,
+   "valueType": "enum",
+   "optional": false,
+   "fieldCode": "ratio",
+   "enums": [
+    {
+     "label": "16:9",
+     "value": "16:9 (Widescreen)"
+    },
+    {
+     "label": "9:16",
+     "value": "9:16 (Portrait Widescreen)"
+    },
+    {
+     "label": "1:1",
+     "value": "1:1 (Square)"
+    }
+   ]
+  },
+  "132.inputs.value": {
+   "field": "value",
+   "alias": "视频时长（1-15s）",
+   "value": 5,
+   "editable": true,
+   "valueType": "number",
+   "optional": false,
+   "fieldCode": "time"
+  },
+  "138.inputs.value": {
+   "field": "value",
+   "alias": "提示词",
+   "value": "示例提示词",
+   "editable": true,
+   "valueType": "string",
+   "optional": false,
+   "fieldCode": "prompt"
+  },
+  "205.inputs.image": {
+   "field": "image",
+   "alias": "参考图1",
+   "value": "",
+   "editable": true,
+   "valueType": "image",
+   "optional": false,
+   "fieldCode": "image_0"
+  },
+  "206.inputs.image": {
+   "field": "image",
+   "alias": "参考图2",
+   "value": "",
+   "editable": true,
+   "valueType": "image",
+   "optional": true,
+   "fieldCode": "image_1"
+  },
+  "208.inputs.image": {
+   "field": "image",
+   "alias": "参考图3",
+   "value": "",
+   "editable": true,
+   "valueType": "image",
+   "optional": true,
+   "fieldCode": "image_2"
+  },
+  "209.inputs.image": {
+   "field": "image",
+   "alias": "参考图4",
+   "value": "",
+   "editable": true,
+   "valueType": "image",
+   "optional": true,
+   "fieldCode": "image_3"
+  },
+  "210.inputs.image": {
+   "field": "image",
+   "alias": "参考图5",
+   "value": "",
+   "editable": true,
+   "valueType": "image",
+   "optional": true,
+   "fieldCode": "image_4"
+  },
+  "211.inputs.image": {
+   "field": "image",
+   "alias": "参考图6",
+   "value": "",
+   "editable": true,
+   "valueType": "image",
+   "optional": true,
+   "fieldCode": "image_5"
+  },
+  "215.inputs.audio": {
+   "field": "audio",
+   "alias": "参考音频1",
+   "value": "",
+   "editable": true,
+   "valueType": "file",
+   "optional": true,
+   "fieldCode": "audio_0"
+  },
+  "217.inputs.audio": {
+   "field": "audio",
+   "alias": "参考音频2",
+   "value": "",
+   "editable": true,
+   "valueType": "file",
+   "optional": true,
+   "fieldCode": "audio_1"
+  },
+  "218.inputs.audio": {
+   "field": "audio",
+   "alias": "参考音频3",
+   "value": "",
+   "editable": true,
+   "valueType": "file",
+   "optional": true,
+   "fieldCode": "audio_2"
+  }
+ },
+ "allowInputSort": [
+  "115",
+  "132",
+  "138",
+  "205",
+  "206",
+  "208",
+  "209",
+  "210",
+  "211",
+  "215",
+  "217",
+  "218"
+ ]
+}

@@ -1,0 +1,7 @@
+{
+  "_说明": "这是示意模板。请换成 aigate 后台导出的真实 allowInput 结构，再把要替换的值改成 {{占位符}}。",
+  "prompt": "{{prompt}}",
+  "seed": "{{seed}}",
+  "image": "{{first_frame}}",
+  "end_image": "{{last_frame}}"
+}

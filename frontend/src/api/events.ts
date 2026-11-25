@@ -1,0 +1,91 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { platform } from '../platform';
+import { eventsUrl } from './client';
+import { keys } from './hooks';
+
+interface ServerEvent {
+  type: string;
+  job_id?: string;
+  take_id?: string;
+  shot_id?: string;
+  status?: string;
+  progress?: number | null;
+}
+
+/**
+ * 订阅后端的 WebSocket 事件，收到后刷新相关数据。断线后自动重连（1s、2s、4s… 最多 15s）。
+ * 返回当前是否连上，界面右上角用。
+ */
+export function useServerEvents(): boolean {
+  const qc = useQueryClient();
+  const [connected, setConnected] = useState(false);
+
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let retry = 0;
+    let timer: number | undefined;
+    let closed = false;
+    const pending = new Set<string>();
+    let flush: number | undefined;
+
+    // 进度事件很密，合并到 300ms 一次再刷新
+    const invalidate = (k: string) => {
+      pending.add(k);
+      if (flush) return;
+      flush = window.setTimeout(() => {
+        flush = undefined;
+        for (const key of pending) {
+          if (key === 'jobs') qc.invalidateQueries({ queryKey: keys.jobs });
+          else if (key === 'projects') qc.invalidateQueries({ queryKey: keys.projects });
+          else if (key === 'scenes') qc.invalidateQueries({ queryKey: ['scenes'] });
+          else qc.invalidateQueries({ queryKey: keys.takes(key) });
+        }
+        pending.clear();
+      }, 300);
+    };
+
+    const connect = () => {
+      ws = new WebSocket(eventsUrl());
+      ws.onopen = () => {
+        retry = 0;
+        setConnected(true);
+        // 重连后补齐断线期间错过的变化
+        qc.invalidateQueries({ queryKey: keys.jobs });
+        qc.invalidateQueries({ queryKey: ['takes'] });
+      };
+      ws.onmessage = (msg) => {
+        let e: ServerEvent;
+        try {
+          e = JSON.parse(msg.data);
+        } catch {
+          return;
+        }
+        invalidate('jobs');
+        if (e.shot_id) invalidate(e.shot_id);
+        if (e.type === 'job.done' || e.type === 'shot.updated' || e.type === 'take.created') {
+          invalidate('scenes');
+          invalidate('projects');
+        }
+        if (e.type === 'job.done') platform.notify('生成完成', '有一条 Take 生成好了');
+        if (e.type === 'job.failed') platform.notify('生成失败', '有一条 Take 失败了，可以在队列里重试');
+      };
+      ws.onclose = () => {
+        setConnected(false);
+        if (closed) return;
+        const delay = Math.min(15000, 1000 * 2 ** retry++);
+        timer = window.setTimeout(connect, delay);
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+      window.clearTimeout(flush);
+      ws?.close();
+    };
+  }, [qc]);
+
+  return connected;
+}

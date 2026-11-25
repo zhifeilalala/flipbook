@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# 本地配置与数据（含密钥、数据库、生成的视频）
+backend/config.toml
+backend/data/
+
+# 前端
+node_modules/
+dist/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 本地杂项
+.env
+*.log
+.git-commit-msg.txt
+frontend/.vite/

@@ -1,0 +1,53 @@
+# 复制为 config.toml 再修改。config.toml 已加入 .gitignore，密钥不会进仓库。
+
+[server]
+host = "127.0.0.1"
+port = 8700
+# 允许哪些前端地址跨域访问（开发时 Vite 默认 5173）
+cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+[database]
+# 本地模式用 SQLite；云端模式换成 postgresql+asyncpg://user:pass@host/db
+url = "sqlite+aiosqlite:///./data/flipbook.db"
+
+[storage]
+backend = "local"
+root = "./data/storage"
+
+[worker]
+poll_interval = 3.0      # 轮询外部任务状态的间隔（秒）
+max_attempts = 3         # 外部接口出错时的最大重试次数
+
+# ---------------------------------------------------------------
+# 模型连接：只在第一次启动时导入一次，之后在界面「模型与密钥」里管理（存进数据库）。
+# ---------------------------------------------------------------
+
+# 假模型：几秒后返回一段测试视频（需要本机有 ffmpeg）。开发界面和队列时用。
+[[providers]]
+id = "mock"
+adapter = "mock"
+name = "Mock · 测试视频"
+delay = 6.0
+
+# 自建 ComfyUI：一个工作流 = 一个 provider。
+# workflow 对应 workflows/<workflow>.yaml
+[[providers]]
+id = "minimax_local"
+adapter = "comfy_local"
+name = "MiniMax · 本地 ComfyUI"
+enabled = false
+base_url = "http://127.0.0.1:8188"
+workflow = "minimax_i2v"
+
+# aigate 托管的 ComfyUI
+[[providers]]
+id = "aigate_i2v"
+adapter = "comfy_aigate"
+name = "ComfyUI · aigate"
+enabled = false
+base_url = "https://waas.aigate.cc"
+token = "在这里填 aigate 的 Token"
+app_id = "在这里填 appId"
+# instance_id 留空时自动选一个运行中的实例
+instance_id = ""
+workflow = "aigate_i2v"

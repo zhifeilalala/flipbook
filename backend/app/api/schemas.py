@@ -101,6 +101,8 @@ class ShotOut(ORM):
     selected_kind: str | None = None     # video / image
     selected_duration: float | None = None   # 选定成片的实际时长（秒），粗剪时间线用
     selected_thumb: str | None = None    # 选定成片的缩略图
+    selected_trim_in: float | None = None    # 粗剪里只用 [in, out] 这一段
+    selected_trim_out: float | None = None
     take_count: int = 0
 
 
@@ -171,10 +173,17 @@ class TakeOut(ORM):
     job_id: str | None
     output_asset_id: str | None
     created_at: datetime
+    trim_in: float | None = None
+    trim_out: float | None = None
     output: AssetOut | None = None
     selected: bool = False
     progress: float | None = None        # 来自任务，0~1
     error_message: str | None = None
+
+
+class TrimTake(BaseModel):
+    trim_in: float | None = None     # 都传 null 就是还原成整段
+    trim_out: float | None = None
 
 
 class SelectTake(BaseModel):

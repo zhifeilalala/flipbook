@@ -5,6 +5,7 @@ import { mediaUrl } from '../../api/client';
 import { useProject, useScenes } from '../../api/hooks';
 import type { Scene, Shot } from '../../api/types';
 import Dropdown, { Option } from '../../components/Dropdown';
+import ClipEditor from './ClipEditor';
 import { setCurrentProject } from '../../lib/currentProject';
 import { formatDuration } from '../../lib/format';
 
@@ -19,7 +20,10 @@ interface Clip {
   kind: 'video' | 'image' | 'gap';
   url?: string;
   thumb?: string;
-  dur: number;
+  dur: number;        // 实际播放时长 = 出点 - 入点
+  full: number;       // 整段时长
+  tin: number;        // 入点（秒）
+  tout: number;       // 出点（秒）
   start: number;      // 在全片里的起点（秒）；跳过的镜头不占时间，为 -1
 }
 
@@ -49,10 +53,13 @@ export default function RoughCutPage() {
         count += 1;
         const kind: Clip['kind'] = sh.selected_url ? (sh.selected_kind === 'image' ? 'image' : 'video') : 'gap';
         if (kind !== 'gap') picked += 1;
-        const dur = kind === 'video' ? sh.selected_duration || sh.duration || 5 : sh.duration || 3;
+        const full = kind === 'video' ? sh.selected_duration || sh.duration || 5 : sh.duration || 3;
+        const tin = kind === 'video' ? Math.min(sh.selected_trim_in ?? 0, full) : 0;
+        const tout = kind === 'video' ? Math.min(sh.selected_trim_out ?? full, full) : full;
+        const dur = Math.max(0.1, tout - tin);
         const plays = kind !== 'gap' || gaps === 'hold';
         all.push({
-          shot: sh, scene: sc, kind, dur,
+          shot: sh, scene: sc, kind, dur, full, tin, tout,
           url: mediaUrl(sh.selected_url), thumb: mediaUrl(sh.selected_thumb),
           start: plays ? t : -1,
         });
@@ -68,6 +75,8 @@ export default function RoughCutPage() {
   const [playing, setPlaying] = useState(false);
   const videos = [useRef<HTMLVideoElement>(null), useRef<HTMLVideoElement>(null)];
   const seekRef = useRef(0);                      // 切到新片段时从哪开始
+  const [nonce, setNonce] = useState(0);          // 同一段里跳位置也要重新定位
+  const advanced = useRef(-1);                    // 防止出点处重复切下一段
   const clip = playable[idx];
   const slot = idx % 2;
 
@@ -80,8 +89,10 @@ export default function RoughCutPage() {
       return;
     }
     seekRef.current = at;
+    advanced.current = -1;
     setLocal(at);
     setIdx(i);
+    setNonce((n) => n + 1);
   }, [playable.length]);
 
   // 当前片段装进它的播放器，下一段提前装进另一个
@@ -91,7 +102,7 @@ export default function RoughCutPage() {
     if (clip.kind === 'video' && v) {
       if (v.dataset.src !== clip.url) { v.src = clip.url!; v.dataset.src = clip.url; }
       const start = () => {
-        v.currentTime = seekRef.current;
+        v.currentTime = clip.tin + seekRef.current;
         if (playing) v.play().catch(() => setPlaying(false));
       };
       if (v.readyState >= 1) start(); else v.addEventListener('loadedmetadata', start, { once: true });
@@ -104,7 +115,12 @@ export default function RoughCutPage() {
       other.dataset.src = next.url;
       other.preload = 'auto';
     }
-  }, [idx, clip?.url]); // eslint-disable-line react-hooks/exhaustive-deps
+    // 下一段有入点的话，提前停在入点上，接的时候不闪
+    if (other && next?.kind === 'video' && next.tin > 0) {
+      const park = () => { other.currentTime = next.tin; };
+      if (other.readyState >= 1) park(); else other.addEventListener('loadedmetadata', park, { once: true });
+    }
+  }, [idx, clip?.url, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 播放 / 暂停
   useEffect(() => {
@@ -124,7 +140,15 @@ export default function RoughCutPage() {
       last = now;
       if (clip.kind === 'video') {
         const v = videos[slot].current;
-        if (v) setLocal(v.currentTime);
+        if (v) {
+          setLocal(Math.max(0, v.currentTime - clip.tin));
+          // 到出点就接下一段（剪到结尾的交给 ended 事件）
+          if (clip.tout < clip.full - 0.01 && v.currentTime >= clip.tout - 0.03 && advanced.current !== idx) {
+            advanced.current = idx;
+            go(idx + 1);
+            return;
+          }
+        }
       } else {
         held += dt;
         if (held >= clip.dur) { go(idx + 1); return; }
@@ -160,6 +184,15 @@ export default function RoughCutPage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  // 改完入点 / 出点：改入点从新入点放，改出点从结尾前 1.5 秒放，方便听接得顺不顺
+  const pendingSeek = useRef<'in' | 'out' | 'reset' | null>(null);
+  useEffect(() => {
+    const w = pendingSeek.current;
+    if (!w || !clip) return;
+    pendingSeek.current = null;
+    go(idx, w === 'out' ? Math.max(0, clip.dur - 1.5) : 0);
+  }, [clip?.tin, clip?.tout]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 时间线跟着当前片段滚动
   useEffect(() => {
@@ -243,6 +276,16 @@ export default function RoughCutPage() {
         </div>
       </div>
 
+      {clip && (
+        <ClipEditor projectId={projectId} clip={clip} video={videos[slot].current} fullTime={clip.tin + local}
+          onPreview={(t) => {
+            setPlaying(false);
+            const v = videos[slot].current;
+            if (v && clip.kind === 'video') { v.pause(); v.currentTime = t; }
+          }}
+          onSaved={(which) => { pendingSeek.current = which; }} />
+      )}
+
       {/* 时间线：一块 = 一个镜头，按场分组 */}
       <div className="cut-timeline">
         {groupByScene(all).map(([sc, clips]) => (
@@ -256,11 +299,11 @@ export default function RoughCutPage() {
                 return (
                   <button key={c.shot.id} id={`cut-${c.shot.id}`} className={`cut-block ${c.kind === 'gap' ? 'gap' : ''} ${on ? 'on' : ''}`}
                     style={{ width: w }}
-                    title={`${c.scene.code} / ${c.shot.code}${c.kind === 'gap' ? ' · 还没选用（双击去生成）' : ` · ${c.dur.toFixed(1)} 秒（双击去这个镜头）`}\n${c.shot.description}`}
+                    title={`${c.scene.code} / ${c.shot.code}${c.kind === 'gap' ? ' · 还没选用（双击去生成）' : ` · ${c.dur.toFixed(1)} 秒${c.dur < c.full - 0.01 ? `（剪自 ${c.full.toFixed(1)} 秒）` : ''}（双击去这个镜头）`}\n${c.shot.description}`}
                     onClick={() => (skipped ? openShot(c.shot) : go(playable.indexOf(c)))}
                     onDoubleClick={() => openShot(c.shot)}>
                     {c.thumb && <img src={c.thumb} alt="" loading="lazy" />}
-                    <span className="cut-code">{c.shot.code}</span>
+                    <span className="cut-code">{c.shot.code}{c.dur < c.full - 0.01 ? ' ✂' : ''}</span>
                     {on && <span className="cut-head" style={{ left: `${Math.min(100, (local / c.dur) * 100)}%` }} />}
                   </button>
                 );

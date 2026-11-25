@@ -95,6 +95,9 @@ class Take(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(32), default="queued")
     job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     output_asset_id: Mapped[str | None] = mapped_column(ForeignKey("assets.id"), nullable=True)
+    # 粗剪：只用成片里的这一段（秒）。不改文件，空着就是从头到尾
+    trim_in: Mapped[float | None] = mapped_column(Float, nullable=True)
+    trim_out: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class Asset(TimestampMixin, Base):

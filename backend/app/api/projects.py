@@ -241,6 +241,10 @@ async def list_scenes(project_id: str, s: AsyncSession = Depends(get_session), s
         for sid, st in (await s.execute(select(Take.shot_id, Take.status).where(Take.shot_id.in_(gen_ids))
                                         .order_by(Take.number))).all():
             takes_by_shot.setdefault(sid, []).append(st)
+    sel_ids = [sh.selected_take_id for sh, _ in rows if sh.selected_take_id]
+    trims = {tid: (ti, to) for tid, ti, to in (await s.execute(
+        select(Take.id, Take.trim_in, Take.trim_out).where(Take.id.in_(sel_ids))
+    )).all()} if sel_ids else {}
     by_scene: dict[str, list[ShotOut]] = {}
     for sh, a in rows:
         item = ShotOut.model_validate(sh)
@@ -252,6 +256,7 @@ async def list_scenes(project_id: str, s: AsyncSession = Depends(get_session), s
             item.selected_kind = a.kind
             item.selected_duration = a.duration
             item.selected_thumb = item.selected_url if a.kind == "image" else f"/api/v1/assets/{a.id}/thumb"
+            item.selected_trim_in, item.selected_trim_out = trims.get(sh.selected_take_id, (None, None))
         item.take_count = counts.get(sh.id, 0)
         by_scene.setdefault(sh.scene_id, []).append(item)
     out = []

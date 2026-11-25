@@ -420,3 +420,19 @@ main.cut .seg button { padding: 0 12px; white-space: nowrap; }
 .imggen-actions .btn { padding: 0 8px; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* 粗剪：当前片段的剪辑面板 */
+.cut-edit { gap: 12px; padding: 14px 16px; border-radius: 18px; flex: none; }
+.cut-edit-row { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: start; }
+.cut-edit-row > .small { padding-top: 7px; }
+.cut-take { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 3px; border-radius: 10px; background: var(--in); font-size: 12px; outline: 2px solid transparent; outline-offset: -2px; }
+.cut-take img { width: 46px; height: 28px; object-fit: cover; border-radius: 7px; }
+.cut-take.on { outline-color: var(--acc); color: var(--acc); font-weight: 600; }
+.cut-take:hover:not(.on):not(:disabled) { background: var(--sf2); }
+.trim-bar { position: relative; height: 34px; border-radius: 8px; background: var(--in); touch-action: none; user-select: none; margin: 0 7px; }
+.trim-keep { position: absolute; top: 0; bottom: 0; background: var(--accs); border-top: 2px solid var(--acc); border-bottom: 2px solid var(--acc); box-sizing: border-box; }
+.trim-out { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, transparent 0 5px, rgba(127,127,127,.18) 5px 10px); }
+.trim-now { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--tx); pointer-events: none; }
+.trim-handle { position: absolute; top: -2px; bottom: -2px; width: 14px; margin-left: -7px; border-radius: 5px; background: var(--acc); cursor: ew-resize; touch-action: none; }
+.trim-handle::after { content: ''; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 2px; border-radius: 1px; background: var(--pritx, #fff); opacity: .8; }
+@media (max-width: 560px) { .cut-edit-row { grid-template-columns: 1fr; gap: 6px; } }

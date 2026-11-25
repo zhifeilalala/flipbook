@@ -40,6 +40,8 @@ export interface Shot {
   selected_kind?: string | null;
   selected_duration?: number | null;   // 选定成片的实际时长（秒）
   selected_thumb?: string | null;
+  selected_trim_in?: number | null;    // 粗剪只用 [in, out] 这一段（秒）
+  selected_trim_out?: number | null;
   take_count: number;
 }
 
@@ -93,6 +95,8 @@ export interface Take {
   job_id: string | null;
   output_asset_id: string | null;
   created_at: string;
+  trim_in?: number | null;
+  trim_out?: number | null;
   output: Asset | null;
   selected: boolean;
   progress: number | null;

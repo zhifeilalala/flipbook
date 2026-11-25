@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.assets import asset_out
 from app.api.deps import bad_request, get_session, get_state, not_found
-from app.api.schemas import AssetOut, GenerateRequest, SelectTake, ShotOut, TakeOut
+from app.api.schemas import AssetOut, GenerateRequest, SelectTake, ShotOut, TakeOut, TrimTake
 from app.db.models import Asset, Job, Project, Scene, Shot, Take
 from app.domain.generation import GenerationError, enqueue_generation
 from app.state import AppState
@@ -83,6 +83,32 @@ async def select_take(shot_id: str, body: SelectTake, s: AsyncSession = Depends(
     await s.commit()
     state.bus.publish("shot.updated", shot_id=shot.id, selected_take_id=shot.selected_take_id)
     return shot
+
+
+@router.patch("/takes/{take_id}/trim", response_model=TakeOut)
+async def trim_take(take_id: str, body: TrimTake, s: AsyncSession = Depends(get_session),
+                    state: AppState = Depends(get_state)):
+    """粗剪：设这条成片的入点 / 出点（秒）。不动文件，只记下来，预览和导出时用。"""
+    t = await s.get(Take, take_id)
+    if t is None:
+        raise not_found("Take")
+    asset = await s.get(Asset, t.output_asset_id) if t.output_asset_id else None
+    if asset is None or asset.kind != "video":
+        raise bad_request("这条 Take 还没有生成好的视频")
+    dur = asset.duration
+    a = max(0.0, body.trim_in) if body.trim_in is not None else None
+    b = body.trim_out
+    if dur and b is not None:
+        b = min(b, dur)
+    if b is not None and b <= (a or 0) + 0.1:
+        raise bad_request("出点要比入点晚至少 0.1 秒")
+    # 跟整段一样就存成空，表示没剪
+    t.trim_in = a if a and a > 0.01 else None
+    t.trim_out = b if b is not None and not (dur and b >= dur - 0.01) else None
+    await s.commit()
+    shot = await s.get(Shot, t.shot_id)
+    state.bus.publish("shot.updated", shot_id=t.shot_id)
+    return take_out(t, asset, state, shot.selected_take_id if shot else None)
 
 
 @router.post("/takes/{take_id}/rerun", response_model=list[TakeOut], status_code=202)

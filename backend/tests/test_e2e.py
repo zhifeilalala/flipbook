@@ -98,6 +98,14 @@ def test_api_smoke(tmp_path, monkeypatch):
         assert t["status"] == "done", t
         assert c.get(t["output"]["url"]).status_code == 200
         assert t["output"]["name"] == "1-S01_T1.mp4"      # 带场号镜头号，导出不重名
+        # 粗剪：设入点出点，场次列表里带上；跟整段一样就算没剪；出点早于入点报错
+        tr = c.patch(f"/api/v1/takes/{t['id']}/trim", json={"trim_in": 0.5, "trim_out": 2.5})
+        assert tr.status_code == 200, tr.text
+        assert (tr.json()["trim_in"], tr.json()["trim_out"]) == (0.5, 2.5)
+        assert c.patch(f"/api/v1/takes/{t['id']}/trim", json={"trim_in": 2, "trim_out": 1}).status_code == 400
+        full = c.patch(f"/api/v1/takes/{t['id']}/trim", json={"trim_in": 0, "trim_out": 999}).json()
+        assert (full["trim_in"], full["trim_out"]) == (None, None)
+        c.patch(f"/api/v1/takes/{t['id']}/trim", json={"trim_in": 1, "trim_out": None})
         # 截帧预览：只返回图片，不进素材库
         before = len(c.get(f"/api/v1/assets?project_id={p['id']}").json())
         pv = c.get(f"/api/v1/takes/{t['id']}/frame", params={"time": 1.0})
@@ -128,6 +136,8 @@ def test_api_smoke(tmp_path, monkeypatch):
         detail = c.get(f"/api/v1/assets/{f1['id']}/detail").json()
         assert [(x["asset"]["id"], x["role"]) for x in detail["inputs"]] == [(t["output"]["id"], "frame")]
         sel = c.post(f"/api/v1/shots/{shot['id']}/select", json={"take_id": t["id"]}).json()
+        sh0 = c.get(f"/api/v1/projects/{p['id']}/scenes").json()[0]["shots"][0]
+        assert (sh0["selected_trim_in"], sh0["selected_trim_out"]) == (1.0, None) and sh0["selected_duration"]
         assert sel["selected_take_id"] == t["id"] and sel["status"] == "selected"
         projects = c.get("/api/v1/projects").json()
         assert projects[0]["shot_count"] == 1 and projects[0]["selected_count"] == 1

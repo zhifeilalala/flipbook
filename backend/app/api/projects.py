@@ -234,9 +234,19 @@ async def list_scenes(project_id: str, s: AsyncSession = Depends(get_session), s
         select(Take.shot_id, func.count()).join(Shot, Shot.id == Take.shot_id)
         .where(Shot.scene_id.in_(scene_ids)).group_by(Take.shot_id)
     )).all()) if scenes else {}
+    # 镜头标着「生成中」但已经没有排队 / 运行的 Take、最近一条还是失败的 → 对外显示为「失败」
+    gen_ids = [sh.id for sh, _ in rows if sh.status == "generating"]
+    takes_by_shot: dict[str, list[str]] = {}
+    if gen_ids:
+        for sid, st in (await s.execute(select(Take.shot_id, Take.status).where(Take.shot_id.in_(gen_ids))
+                                        .order_by(Take.number))).all():
+            takes_by_shot.setdefault(sid, []).append(st)
     by_scene: dict[str, list[ShotOut]] = {}
     for sh, a in rows:
         item = ShotOut.model_validate(sh)
+        sts = takes_by_shot.get(sh.id)
+        if sts and not any(x in ("queued", "running") for x in sts) and sts[-1] == "failed":
+            item.status = "failed"
         if a is not None:
             item.selected_url = state.storage.url(a.storage_key)
             item.selected_kind = a.kind

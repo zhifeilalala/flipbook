@@ -198,7 +198,8 @@ textarea.field { height: auto; padding: 10px 14px; line-height: 1.6; resize: ver
 }
 .dot { width: 8px; height: 8px; border-radius: 4px; flex: none; background: var(--line); }
 .dot.ok { background: var(--ok); }
-.dot.run { background: var(--acc); animation: pulse 1.4s ease-in-out infinite; }
+.dot.run { background: var(--warn); animation: pulse 1.4s ease-in-out infinite; }   /* 生成中：琥珀色，闪动 */
+.dot.review { background: var(--acc); }                                           /* 挑选中：蓝色，不动 */
 .dot.err { background: var(--err); }
 @keyframes pulse { 50% { opacity: 0.35; } }
 

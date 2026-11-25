@@ -43,6 +43,7 @@ export const SLOT_NAMES: Record<string, string> = {
 export const STATUS_NAMES: Record<string, string> = {
   pending: '待生成',
   generating: '生成中',
+  failed: '生成失败',
   review: '挑选中',
   selected: '已选定',
 };

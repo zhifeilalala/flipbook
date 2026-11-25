@@ -15,7 +15,7 @@ function sceneTitle(sc: Scene): string {
 }
 
 export function statusDot(status: string): string {
-  return status === 'selected' ? 'ok' : status === 'generating' ? 'run' : status === 'review' ? 'run' : '';
+  return status === 'selected' ? 'ok' : status === 'generating' ? 'run' : status === 'review' ? 'review' : status === 'failed' ? 'err' : '';
 }
 
 export default function ShotList({ project, scenes, currentId, onPick }: {
@@ -104,7 +104,7 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
                   <div className="row" style={{ gap: 6, fontSize: 13, fontWeight: 500 }}>
                     {s.code}
                     <span className={`dot ${statusDot(s.status)}`} style={{ width: 6, height: 6 }} />
-                    <span className="tiny dim" style={{ fontWeight: 400 }}>{STATUS_NAMES[s.status] ?? s.status}</span>
+                    <span className="tiny dim" style={{ fontWeight: 400, color: s.status === 'failed' ? 'var(--err)' : undefined }}>{STATUS_NAMES[s.status] ?? s.status}</span>
                     {!s.prompt?.trim() && <span className="tiny" style={{ fontWeight: 400, color: 'var(--warn)' }}>· 缺提示词</span>}
                   </div>
                   <div className="small dim ellipsis">{s.description || '（没有描述）'}</div>

@@ -30,6 +30,7 @@ export function useServerEvents(): boolean {
     let closed = false;
     const pending = new Set<string>();
     let flush: number | undefined;
+    let progressTimer: number | undefined;
 
     // 进度事件很密，合并到 300ms 一次再刷新
     const invalidate = (k: string) => {
@@ -65,6 +66,11 @@ export function useServerEvents(): boolean {
         } catch {
           return;
         }
+        // 进度事件每个任务每 3 秒一条，任务一多会让队列列表（带完整参数，十几万字节）一秒刷好几遍：进度只低频刷新
+        if (e.type === 'job.progress') {
+          if (!progressTimer) progressTimer = window.setTimeout(() => { progressTimer = undefined; invalidate('jobs'); }, 3000);
+          return;
+        }
         invalidate('jobs');
         if (e.kind === 'image') {
           invalidate('images');
@@ -93,6 +99,7 @@ export function useServerEvents(): boolean {
       closed = true;
       window.clearTimeout(timer);
       window.clearTimeout(flush);
+      window.clearTimeout(progressTimer);
       ws?.close();
     };
   }, [qc]);

@@ -134,8 +134,8 @@ async def fill_entities(
             continue
         n = (await s.execute(select(func.count()).select_from(EntityAsset).join(Asset, Asset.id == EntityAsset.asset_id)
                              .where(EntityAsset.entity_id == eid, Asset.deleted_at.is_(None), Asset.kind == "image"))).scalar()
-        prompt = (e.image_prompt or e.description or "").strip()
-        reason = "已经有图" if n else "没写提示词" if not prompt else             "正在生成" if f"entity:{eid}" in active else ""
+        prompt = (e.image_prompt or "").strip()      # 只认设定图提示词；只有一句说明的不算完整，不生成
+        reason = "已经有图" if n else "没写设定图提示词" if not prompt else             "正在生成" if f"entity:{eid}" in active else ""
         if reason:
             skipped.append({"entity_id": eid, "name": e.name, "reason": reason})
             continue

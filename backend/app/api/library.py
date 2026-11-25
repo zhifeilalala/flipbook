@@ -420,7 +420,7 @@ class NeedsRow(BaseModel):
     entity_id: str | None = None
     image_count: int = 0
     cover_url: str | None = None
-    has_prompt: bool = False            # 写了设定图提示词（或说明），能一键生成
+    has_prompt: bool = False            # 写了设定图提示词，能一键生成（只有说明不算）
     shots: list[dict[str, str]] = Field(default_factory=list)   # [{id, code}]
 
 
@@ -450,6 +450,6 @@ async def library_needs(project_id: str, s: AsyncSession = Depends(get_session),
         if e:
             row.entity_id = e.id
             row.image_count, row.cover_url = stats.get(e.id, (0, None))
-            row.has_prompt = bool((e.image_prompt or e.description or "").strip())
+            row.has_prompt = bool((e.image_prompt or "").strip())
     order = {"character": 0, "location": 1, "prop": 2, "style": 3}
     return sorted(table.values(), key=lambda r: (r.image_count > 0, order.get(r.kind, 9), -len(r.shots)))

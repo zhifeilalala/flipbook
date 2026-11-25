@@ -1,4 +1,4 @@
-import { ArrowUpRight, Globe2, Plus, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, Globe2, Maximize2, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { mediaUrl } from '../../api/client';
@@ -7,6 +7,7 @@ import type { Entity, EntityKind, UsageItem } from '../../api/types';
 import Dialog from '../../components/Dialog';
 import Dropdown, { Option } from '../../components/Dropdown';
 import MediaThumb from '../../components/MediaThumb';
+import { openViewer, viewItem } from '../../components/Viewer';
 import { formatDuration } from '../../lib/format';
 import { KIND_NAMES, ROLE_NAMES } from './names';
 
@@ -71,8 +72,18 @@ export default function AssetDetailPanel({ id, projectId, onClose, onOpenEntity 
       </div>
 
       <div style={{ borderRadius: 12, overflow: 'hidden', background: 'var(--in)' }}>
-        {a.kind === 'image' && <img src={mediaUrl(a.url)} alt={a.name} style={{ width: '100%', display: 'block' }} />}
-        {a.kind === 'video' && <video src={mediaUrl(a.url)} poster={mediaUrl(a.thumb_url)} controls style={{ width: '100%', display: 'block' }} />}
+        {a.kind === 'image' && (
+          <button className="zoomable" onClick={() => openViewer([viewItem(a)])} title="看大图">
+            <img src={mediaUrl(a.url)} alt={a.name} style={{ width: '100%', display: 'block' }} />
+            <span className="zoom-btn"><Maximize2 size={14} /></span>
+          </button>
+        )}
+        {a.kind === 'video' && (
+          <div className="zoomable" style={{ cursor: 'default' }}>
+            <video src={mediaUrl(a.url)} poster={mediaUrl(a.thumb_url)} controls style={{ width: '100%', display: 'block' }} />
+            <button className="zoom-btn" onClick={() => openViewer([viewItem(a)])} title="放大播放" aria-label="放大播放"><Maximize2 size={14} /></button>
+          </div>
+        )}
         {a.kind === 'audio' && <audio src={mediaUrl(a.url)} controls style={{ width: '100%', display: 'block', padding: 8 }} />}
         {a.kind === 'doc' && <a href={mediaUrl(a.url)} target="_blank" rel="noreferrer" className="row small" style={{ padding: 14, gap: 6 }}>打开文档 <ArrowUpRight size={14} /></a>}
       </div>

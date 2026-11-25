@@ -1,4 +1,4 @@
-import { Copy, Globe2, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Copy, Globe2, Info, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -7,6 +7,7 @@ import type { Entity, EntityImage, EntityKind } from '../../api/types';
 import Dialog from '../../components/Dialog';
 import Dropdown, { Option } from '../../components/Dropdown';
 import MediaThumb from '../../components/MediaThumb';
+import { openViewer, viewItem } from '../../components/Viewer';
 import { copyText } from '../home/shotlistPrompts';
 import ImageGenDialog from '../imagegen/ImageGenDialog';
 import { assetItem } from '../shots/materials';
@@ -15,7 +16,7 @@ import { KIND_NAMES, ROLE_NAMES } from './names';
 
 const SHEET_LABEL: Record<EntityKind, string> = { character: '角色版', location: '场景图', prop: '道具图', style: '风格图' };
 
-/** 设定详情：名字、说明、一组图（每张标上正面 / 侧面…），第一张是封面。 */
+/** 设定详情：名字、说明、一组设定图（每张标上正面 / 侧面…），第一张是主图（也当封面）。镜头引用这个设定时这些图都会发给模型。 */
 export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset }: {
   id: string;
   projectId?: string;
@@ -54,6 +55,19 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
   const writeImages = (imgs: EntityImage[]) =>
     setImages.mutateAsync({ id: e.id, images: imgs.map((i) => ({ asset_id: i.asset.id, role: i.role })) })
       .then(() => q.refetch()).catch((err) => setError(err.message));
+
+  /** 把某张图挪到第一位，当主图 */
+  const makeMain = (assetId: string) => {
+    const img = e.images.find((x) => x.asset.id === assetId);
+    if (!img) return;
+    const rest = e.images.filter((x) => x.asset.id !== assetId).map((x) => (x.role === 'main' ? { ...x, role: 'other' } : x));
+    return writeImages([{ ...img, role: 'main' }, ...rest]);
+  };
+  /** 看大图：所有设定图连着翻，大图上也能设为主图、打开文件详情 */
+  const view = (i: number) => openViewer(e.images.map((x) => viewItem(x.asset)), i, [
+    { label: <><Star size={14} /> 设为主图</>, onClick: (_, k) => (k === 0 ? true : Promise.resolve(makeMain(e.images[k].asset.id)).then(() => true)) },
+    { label: <><Info size={14} /> 文件详情</>, onClick: (_, k) => { onOpenAsset(e.images[k].asset.id); return true; } },
+  ]);
 
   const onDrop = (target: string) => {
     if (!drag || drag === target) return;
@@ -116,7 +130,9 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
         style={{ resize: 'vertical', lineHeight: 1.6 }} />
 
       <div className="row">
-        <span className="label grow">图片 {e.images.length} 张 · 第一张是封面，拖动排序</span>
+        <span className="label grow" title="镜头里引用这个设定时，这些图都会作为参考发给模型。第一张是主图，也当封面。">
+          设定图 {e.images.length} 张 · 第一张是主图，拖动排序
+        </span>
         <button className="btn ghost" style={{ height: 30, padding: '0 10px', fontSize: 13 }} onClick={() => setPicking(true)}>
           <Plus size={14} /> 加图
         </button>
@@ -126,10 +142,14 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
           <div key={img.asset.id} className="col" style={{ gap: 4 }} draggable onDragStart={() => setDrag(img.asset.id)}
             onDragOver={(ev) => ev.preventDefault()} onDrop={() => onDrop(img.asset.id)}>
             <div style={{ position: 'relative', cursor: 'grab' }}>
-              <button onClick={() => onOpenAsset(img.asset.id)} style={{ display: 'block', width: '100%' }} title={img.asset.name}>
+              <button className="zoomable" onClick={() => view(i)} title={`点击看大图
+${img.asset.name}`}>
                 <MediaThumb kind="image" url={img.asset.thumb_url} alt={img.asset.name} rounded={10} />
               </button>
-              {i === 0 && <span className="over-chip" style={{ position: 'absolute', left: 6, top: 6 }}>封面</span>}
+              {i === 0
+                ? <span className="over-chip" style={{ position: 'absolute', left: 6, top: 6 }}><Star size={10} /> 主图</span>
+                : <button className="over-chip set-main" style={{ position: 'absolute', left: 6, top: 6 }} onClick={() => makeMain(img.asset.id)}
+                    title="挪到第一位当主图">设为主图</button>}
               <button className="icon-btn" aria-label={`从设定里移除 ${img.asset.name}`}
                 onClick={() => writeImages(e.images.filter((x) => x.asset.id !== img.asset.id))}
                 style={{ position: 'absolute', right: 4, top: 4, width: 22, height: 22, background: 'var(--chip-bg)', color: '#fff' }}>
@@ -171,8 +191,15 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
           initialPrompt={sheet || e.description}
           promptSources={[{ label: `${SHEET_LABEL[e.kind]}提示词`, text: sheet }, { label: '说明', text: e.description }]}
           initialRefs={e.images.slice(0, 1).map((i) => assetItem(i.asset))}
-          useLabel="加进设定" usedIds={e.images.map((i) => i.asset.id)}
+          useLabel="用这张" usedIds={e.images.map((i) => i.asset.id)}
           onUse={(a) => {
+            // 用这张 = 换成这张当主图；原来的主图从设定里拿掉（还在素材库里），其它角度图保留
+            if (e.images[0]?.asset.id === a.id) return;
+            const rest = e.images.slice(1).filter((i) => i.asset.id !== a.id);
+            return writeImages([{ asset: a, role: 'main', order: 0 }, ...rest]);
+          }}
+          altLabel="再加一张" onAlt={(a) => {
+            // 再加一张 = 主图不动，这张作为另一个角度 / 细节加在后面
             if (e.images.some((i) => i.asset.id === a.id)) return;
             return writeImages([...e.images, { asset: a, role: e.images.length === 0 ? 'main' : 'other', order: 0 }]);
           }}

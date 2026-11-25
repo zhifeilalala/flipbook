@@ -160,19 +160,21 @@ def test_fill_entities_auto_attach(tmp_path):
             s.add(p)
             await s.flush()
             a = Entity(project_id=p.id, kind="character", name="博士", image_prompt="角色版，三视图")
-            b = Entity(project_id=p.id, kind="prop", name="打字机", description="1976 年的米色打字机")
+            d = Entity(project_id=p.id, kind="prop", name="打字机", image_prompt="道具图，1976 年的米色打字机")
+            b = Entity(project_id=p.id, kind="prop", name="只有说明", description="1976 年的米色打字机")
             c = Entity(project_id=p.id, kind="prop", name="空的")
-            s.add_all([a, b, c])
+            s.add_all([a, d, b, c])
             await s.flush()
             jobs, skipped = await fill_entities(s, state.registry, provider_id="mock", project_id=p.id,
-                                                entity_ids=[a.id, b.id, c.id])
-            assert len(jobs) == 2 and [x["reason"] for x in skipped] == ["没写提示词"]
+                                                entity_ids=[a.id, d.id, b.id, c.id])
+            # 只有说明、没写设定图提示词的不生成
+            assert len(jobs) == 2 and [(x["name"], x["reason"]) for x in skipped] == [("只有说明", "没写设定图提示词"), ("空的", "没写设定图提示词")]
             assert jobs[1].payload["params"]["aspect"] == "1:1"
             # 再点一次：在跑的不会重复提交
             again, skipped2 = await fill_entities(s, state.registry, provider_id="mock", project_id=p.id, entity_ids=[a.id])
             assert not again and skipped2[0]["reason"] == "正在生成"
             await s.commit()
-            ids = (a.id, b.id)
+            ids = (a.id, d.id)
 
         await state.worker.run_until_idle(timeout=60)
 

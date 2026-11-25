@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { useServerEvents } from './api/events';
 import Rail from './components/Rail';
+import { ViewerHost } from './components/Viewer';
 import HomePage from './features/home/HomePage';
 import LibraryPage from './features/library/LibraryPage';
 import RoughCutPage from './features/cut/RoughCutPage';
@@ -25,6 +26,7 @@ export default function App() {
         <Route path="*" element={<HomePage />} />
       </Routes>
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      <ViewerHost />
     </div>
   );
 }

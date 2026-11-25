@@ -1,13 +1,14 @@
 import { Check, FolderOpen, ImagePlus, Loader2, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, mediaUrl } from '../../api/client';
+import { api } from '../../api/client';
 import { uploadAsset } from '../../api/connections';
 import { targetKey, useGenerateImages, useImageJobs, useImageProviders } from '../../api/images';
 import type { Asset, ImageJob, ImageTarget } from '../../api/types';
 import Dialog from '../../components/Dialog';
 import Dropdown, { Option } from '../../components/Dropdown';
 import MediaThumb from '../../components/MediaThumb';
+import { openViewer, viewItem } from '../../components/Viewer';
 import { platform } from '../../platform';
 import LibraryPicker, { type Picked } from '../library/LibraryPicker';
 import { assetItem, fit, refCap, refKey, weight, type Ref } from '../shots/materials';
@@ -27,7 +28,7 @@ export interface PromptSource {
  */
 export default function ImageGenDialog({
   projectId, title, target, initialPrompt = '', promptSources = [], initialRefs = [], aspect, useLabel = '用这张',
-  usedIds = [], onUse, onClose,
+  usedIds = [], onUse, altLabel, onAlt, onClose,
 }: {
   projectId: string | null;
   title: string;
@@ -39,6 +40,9 @@ export default function ImageGenDialog({
   useLabel?: string;
   usedIds?: string[];
   onUse?: (asset: Asset) => unknown | Promise<unknown>;
+  /** 第二种用法（比如「再加一张」），按钮小一点 */
+  altLabel?: string;
+  onAlt?: (asset: Asset) => unknown | Promise<unknown>;
   onClose: () => void;
 }) {
   const providers = useImageProviders();
@@ -63,8 +67,10 @@ export default function ImageGenDialog({
   const [picking, setPicking] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
-  const [viewing, setViewing] = useState<Asset | null>(null);
   const [used, setUsed] = useState<Set<string>>(new Set(usedIds));
+  // 外面的「在用」变了（比如换了主图）就跟着变
+  const usedKey = usedIds.join(',');
+  useEffect(() => { setUsed(new Set(usedIds)); }, [usedKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [using, setUsing] = useState<string | null>(null);
 
   const { over } = useMemo(() => fit(refs, cap), [refs, cap]);
@@ -114,12 +120,13 @@ export default function ImageGenDialog({
       url: p.entity.images[0]?.asset.url ?? null, images: p.entity.images.filter((i) => i.asset.kind === 'image').map((i) => i.asset),
     });
 
-  const use = async (a: Asset) => {
-    if (!onUse) return;
+  const use = async (a: Asset, how: 'use' | 'alt' = 'use') => {
+    const fn = how === 'alt' ? onAlt : onUse;
+    if (!fn) return;
     setUsing(a.id);
     setError('');
     try {
-      await onUse(a);
+      await fn(a);
       setUsed((s) => new Set(s).add(a.id));
     } catch (e) {
       setError(e instanceof Error ? e.message : '没放成功');
@@ -130,6 +137,14 @@ export default function ImageGenDialog({
 
   const retry = (j: ImageJob) => api(`/jobs/${j.id}/retry`, { method: 'POST' }).then(() => jobs.refetch()).catch((e) => setError(e.message));
   const list = jobs.data ?? [];
+  /** 点结果看大图：所有结果连着翻，大图上也能直接「用这张」 */
+  const view = (a: Asset) => {
+    const all = list.flatMap((j) => (j.status === 'done' ? j.outputs : []));
+    openViewer(all.map(viewItem), Math.max(0, all.findIndex((x) => x.id === a.id)), [
+      ...(onUse ? [{ label: <><Check size={14} /> {useLabel}</>, primary: true, onClick: (_: unknown, i: number) => use(all[i]).then(() => true) }] : []),
+      ...(onAlt && altLabel ? [{ label: altLabel, onClick: (_: unknown, i: number) => use(all[i], 'alt').then(() => true) }] : []),
+    ]);
+  };
 
   return (
     <Dialog title={title} onClose={onClose} width={1080}>
@@ -256,7 +271,8 @@ export default function ImageGenDialog({
           ) : (
             <div className="imggen-grid">
               {list.map((j) => <JobCard key={j.id} job={j} used={used} using={using} useLabel={onUse ? useLabel : undefined}
-                onUse={use} onView={setViewing} onRetry={() => retry(j)}
+                altLabel={onAlt ? altLabel : undefined} onAlt={(a) => use(a, 'alt')}
+                onUse={(a) => use(a)} onView={view} onRetry={() => retry(j)}
                 onAsRef={(a) => addRefs([assetItem(a)])} onPrompt={() => setPrompt(j.prompt)} />)}
             </div>
           )}
@@ -267,32 +283,18 @@ export default function ImageGenDialog({
         <LibraryPicker projectId={projectId ?? undefined} kinds={['image']} title="选参考图" onClose={() => setPicking(false)}
           onPick={(ps) => addRefs(fromPicked(ps))} />
       )}
-      {viewing && (
-        <div className="dialog-backdrop" style={{ zIndex: 60 }} onMouseDown={(e) => e.target === e.currentTarget && setViewing(null)}>
-          <div className="col" style={{ gap: 10, alignItems: 'center', maxWidth: '92vw' }}>
-            <img src={mediaUrl(viewing.url)} alt={viewing.name} style={{ maxWidth: '92vw', maxHeight: '80vh', borderRadius: 12, objectFit: 'contain' }} />
-            <div className="row" style={{ gap: 8 }}>
-              <span className="over-chip">{viewing.name}{viewing.width ? ` · ${viewing.width}×${viewing.height}` : ''}</span>
-              {onUse && (
-                <button className="btn primary sm" disabled={using === viewing.id} onClick={() => use(viewing).then(() => setViewing(null))}>
-                  <Check size={14} /> {useLabel}
-                </button>
-              )}
-              <button className="btn sm" onClick={() => setViewing(null)}>关闭</button>
-            </div>
-          </div>
-        </div>
-      )}
     </Dialog>
   );
 }
 
-function JobCard({ job, used, using, useLabel, onUse, onView, onRetry, onAsRef, onPrompt }: {
+function JobCard({ job, used, using, useLabel, onUse, altLabel, onAlt, onView, onRetry, onAsRef, onPrompt }: {
   job: ImageJob;
   used: Set<string>;
   using: string | null;
   useLabel?: string;
   onUse: (a: Asset) => void;
+  altLabel?: string;
+  onAlt: (a: Asset) => void;
   onView: (a: Asset) => void;
   onRetry: () => void;
   onAsRef: (a: Asset) => void;
@@ -321,15 +323,18 @@ function JobCard({ job, used, using, useLabel, onUse, onView, onRetry, onAsRef, 
         const isUsed = used.has(a.id);
         return (
           <div key={a.id} className="col imggen-card" style={{ gap: 6 }}>
-            <button onClick={() => onView(a)} style={{ display: 'block', position: 'relative' }} title={`${a.name}\n${job.prompt}`}>
+            <button className="zoomable" onClick={() => onView(a)} title={`点击看大图\n${a.name}\n${job.prompt}`}>
               <MediaThumb kind="image" url={a.url} alt={a.name} ratio={ratio} rounded={10} />
-              {isUsed && <span className="over-chip" style={{ position: 'absolute', left: 6, top: 6, background: 'var(--ok)', color: '#fff' }}><Check size={10} /> 已用</span>}
+              {isUsed && <span className="over-chip" style={{ position: 'absolute', left: 6, top: 6, background: 'var(--ok)', color: '#fff' }}><Check size={10} /> 在用</span>}
             </button>
             <div className="row imggen-actions" style={{ gap: 4 }}>
               {useLabel && (
                 <button className="btn sm primary grow" style={{ justifyContent: 'center' }} disabled={using === a.id} onClick={() => onUse(a)}>
-                  {using === a.id ? '放入中…' : useLabel}
+                  {using === a.id ? '放入中…' : isUsed ? `✓ ${useLabel}` : useLabel}
                 </button>
+              )}
+              {altLabel && !isUsed && (
+                <button className="btn sm ghost" disabled={using === a.id} onClick={() => onAlt(a)}>{altLabel}</button>
               )}
               <button className="btn sm ghost" title="把这张加进参考图，再改提示词生成" onClick={() => onAsRef(a)}>参考</button>
               <button className="btn sm ghost" title="把当时的提示词放回左边" onClick={onPrompt}>提示词</button>

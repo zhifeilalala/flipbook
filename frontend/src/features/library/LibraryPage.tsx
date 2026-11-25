@@ -1,4 +1,4 @@
-import { Camera, Globe2, ImageOff, Loader2, Plus, Search, Sparkles, Upload } from 'lucide-react';
+import { Camera, Globe2, ImageOff, Loader2, Maximize2, Plus, Search, Sparkles, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { uploadAsset } from '../../api/connections';
@@ -7,12 +7,12 @@ import { useAssets, useEntities, useLibraryNeeds, useLibrarySummary, useRefreshL
 import type { EntityKind } from '../../api/types';
 import Dropdown, { Option } from '../../components/Dropdown';
 import MediaThumb from '../../components/MediaThumb';
+import { openViewer, viewItem } from '../../components/Viewer';
 import { setCurrentProject, useCurrentProject } from '../../lib/currentProject';
 import { platform } from '../../platform';
 import AssetDetailPanel from './AssetDetailPanel';
 import EntityDetailPanel from './EntityDetailPanel';
 import FillMissing, { useGeneratingEntities } from './FillMissing';
-import ImageGenDialog from '../imagegen/ImageGenDialog';
 import { KIND_NAMES } from './names';
 
 type Cat = { group: 'entity'; kind: EntityKind } | { group: 'asset'; kind: string } | { group: 'all' } | { group: 'generated' } | { group: 'needs' };
@@ -38,7 +38,6 @@ export default function LibraryPage() {
     return id ? { type: 'entity', id } : null;
   });
   const [busy, setBusy] = useState(false);
-  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
 
   // 没指定项目、或指定的项目已经删除时：跟着「当前项目」，再不行用最近的项目；一个项目都没有就看全局
@@ -177,9 +176,6 @@ export default function LibraryPage() {
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索" style={{ flex: 1, minWidth: 0, background: 'none', border: 0, outline: 'none' }} />
           </label>
           <button className="btn" onClick={upload} disabled={busy || (!global && !projectId)}><Upload size={16} /> {busy ? '上传中…' : '上传文件'}</button>
-          <button className="btn" onClick={() => setGenerating(true)} disabled={!global && !projectId} title="用出图模型生成图片，存进当前素材库">
-            <Sparkles size={16} /> AI 生图
-          </button>
           {cat.group === 'entity' && (
             <button className="btn primary" onClick={newEntity} disabled={!global && !projectId}><Plus size={16} /> 新建{KIND_NAMES[cat.kind]}</button>
           )}
@@ -226,9 +222,17 @@ export default function LibraryPage() {
         <div className="lib-grid">
           {cat.group === 'needs' ? null : cat.group === 'entity'
             ? entities.data?.map((e) => (
-                <button key={e.id} id={`lib-card-${e.id}`} className={`lib-card ${selected?.id === e.id ? 'on' : ''}`} onClick={() => setSelected({ type: 'entity', id: e.id })}>
+                <button key={e.id} id={`lib-card-${e.id}`} className={`lib-card ${selected?.id === e.id ? 'on' : ''}`} onClick={() => setSelected({ type: 'entity', id: e.id })}
+                  onDoubleClick={() => openViewer(e.images.map((i) => viewItem(i.asset)))}>
                   <div style={{ position: 'relative' }}>
                     <MediaThumb kind={e.kind} url={e.cover_url} alt={e.name} ratio="4 / 5" rounded={12} />
+                    {e.images.length > 0 && (
+                      <span role="button" tabIndex={0} className="zoom-btn" title="看大图（双击卡片也行）" aria-label={`看 ${e.name} 的大图`}
+                        onClick={(ev) => { ev.stopPropagation(); openViewer(e.images.map((i) => viewItem(i.asset))); }}
+                        onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.stopPropagation(); openViewer(e.images.map((i) => viewItem(i.asset))); } }}>
+                        <Maximize2 size={14} />
+                      </span>
+                    )}
                     {e.images.length > 1 && (
                       <div className="row" style={{ position: 'absolute', left: 6, right: 6, bottom: 6, gap: 4 }}>
                         {e.images.slice(1, 4).map((i) => <MediaThumb key={i.asset.id} kind="image" url={i.asset.thumb_url} size={30} rounded={6} />)}
@@ -240,10 +244,18 @@ export default function LibraryPage() {
                   <div className="tiny dim">{e.images.length} 张图{e.shot_count ? ` · ${e.shot_count} 个镜头` : ''}{!global && !e.project_id ? ' · 全局' : ''}</div>
                 </button>
               ))
-            : assets.data?.map((a) => (
-                <button key={a.id} className={`lib-card ${selected?.id === a.id ? 'on' : ''}`} onClick={() => setSelected({ type: 'asset', id: a.id })}>
+            : assets.data?.map((a, idx) => (
+                <button key={a.id} className={`lib-card ${selected?.id === a.id ? 'on' : ''}`} onClick={() => setSelected({ type: 'asset', id: a.id })}
+                  onDoubleClick={() => openViewer((assets.data ?? []).map(viewItem), idx)}>
                   <div style={{ position: 'relative' }}>
-                    <MediaThumb kind={a.kind} url={a.thumb_url} alt={a.name} ratio={a.kind === 'video' ? '16 / 10' : '1'} rounded={12} />
+                    <MediaThumb kind={a.kind} url={a.thumb_url} alt={a.name} ratio="16 / 10" rounded={12} />
+                    {(a.kind === 'image' || a.kind === 'video') && (
+                      <span role="button" tabIndex={0} className="zoom-btn" title="看大图（双击卡片也行），← → 翻看" aria-label={`看 ${a.name} 的大图`}
+                        onClick={(ev) => { ev.stopPropagation(); openViewer((assets.data ?? []).map(viewItem), idx); }}
+                        onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.stopPropagation(); openViewer((assets.data ?? []).map(viewItem), idx); } }}>
+                        <Maximize2 size={14} />
+                      </span>
+                    )}
                     {a.source === 'frame' && <span className="over-chip" style={{ position: "absolute", left: 6, top: 6, display: "inline-flex", alignItems: "center", gap: 4 }}><Camera size={10} /> 截帧</span>}
                     {a.source === 'generated' && <span className="over-chip" style={{ position: "absolute", left: 6, top: 6, display: "inline-flex", alignItems: "center", gap: 4 }}><Sparkles size={10} /> 生成</span>}
                   </div>
@@ -258,12 +270,6 @@ export default function LibraryPage() {
         {(cat.group === 'asset' || cat.group === 'all' || cat.group === 'generated') && assets.data?.length === 0 && <Empty text="这里还是空的。上传文件，或者在镜头里生成。" />}
       </section>
 
-      {generating && (
-        <ImageGenDialog projectId={targetProject ?? null} title={`AI 生图 · ${global ? '全局素材' : project?.name ?? ''}`}
-          target={null} aspect={project?.aspect} useLabel="查看"
-          onUse={(a) => { setCat({ group: 'generated' }); setSelected({ type: 'asset', id: a.id }); setGenerating(false); }}
-          onClose={() => setGenerating(false)} />
-      )}
       {selected && (
         <aside className="panel lib-detail col">
           {selected.type === 'entity'

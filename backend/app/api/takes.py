@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.assets import asset_out
 from app.api.deps import bad_request, get_session, get_state, not_found
-from app.api.schemas import GenerateRequest, SelectTake, ShotOut, TakeOut
+from app.api.schemas import AssetOut, GenerateRequest, SelectTake, ShotOut, TakeOut
 from app.db.models import Asset, Job, Project, Scene, Shot, Take
 from app.domain.generation import GenerationError, enqueue_generation
 from app.state import AppState
@@ -104,6 +105,54 @@ async def rerun(take_id: str, provider: str | None = None, s: AsyncSession = Dep
         raise bad_request(str(e), "generation_rejected") from e
     await s.commit()
     return [take_out(x, None, state, shot.selected_take_id) for x in takes]
+
+
+# ---------------- 截帧 ----------------
+
+class FrameRequest(BaseModel):
+    time: float | None = None     # 秒；不传就是第一帧
+    last: bool = False            # 取最后一帧（接下一段最常用）
+
+
+@router.post("/takes/{take_id}/frame", response_model=AssetOut, status_code=201)
+async def capture_frame(take_id: str, body: FrameRequest, s: AsyncSession = Depends(get_session),
+                        state: AppState = Depends(get_state)):
+    """把成片里的一帧截成图片，存进本项目素材库，记下它来自哪段视频。"""
+    import tempfile
+    import uuid
+    from pathlib import Path
+
+    from app.db.models import Lineage
+    from app.domain.assets import ingest_file
+    from app.media.frames import FrameError, extract_frame
+
+    t = await s.get(Take, take_id)
+    if t is None:
+        raise not_found("Take")
+    video = await s.get(Asset, t.output_asset_id) if t.output_asset_id else None
+    if video is None or video.kind != "video":
+        raise bad_request("这条 Take 还没有生成好的视频")
+    shot = await s.get(Shot, t.shot_id)
+    scene = await s.get(Scene, shot.scene_id) if shot else None
+
+    tag = "尾帧" if body.last else f"{max(0.0, body.time or 0.0):.2f}s"
+    code = f"{scene.code}-{shot.code}" if scene and scene.code else (shot.code if shot else "")
+    name = f"{code}_T{t.number}_{tag}.png".lstrip("_")
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / f"{uuid.uuid4().hex}.png"
+        try:
+            await extract_frame(state.storage.local_path(video.storage_key), out, time=body.time, last=body.last)
+        except FrameError as e:
+            raise bad_request(str(e), "frame_failed") from e
+        asset = await ingest_file(s, state.storage, out, project_id=video.project_id or (scene.project_id if scene else None),
+                                  source="frame", name=name, move=True)
+    has = (await s.execute(select(Lineage.id).where(Lineage.child_asset_id == asset.id,
+                                                    Lineage.parent_asset_id == video.id))).first()
+    if not has:
+        s.add(Lineage(child_asset_id=asset.id, parent_asset_id=video.id, role="frame"))
+    await s.commit()
+    state.bus.publish("asset.ready", asset_id=asset.id)
+    return asset_out(asset, state)
 
 
 # ---------------- 删除 ----------------

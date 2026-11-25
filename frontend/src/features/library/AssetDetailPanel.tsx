@@ -59,7 +59,7 @@ export default function AssetDetailPanel({ id, projectId, onClose, onOpenEntity 
     a.width && a.height ? `${a.width}×${a.height}` : '',
     a.duration ? formatDuration(a.duration) : '',
     size(a.size),
-    a.source === 'generated' ? '生成' : '上传',
+    a.source === 'generated' ? '生成' : a.source === 'frame' ? '截帧' : '上传',
     a.project_id ? '' : '全局',
   ].filter(Boolean).join(' · ');
 

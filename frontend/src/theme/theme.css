@@ -303,7 +303,7 @@ textarea.field { height: auto; padding: 10px 14px; line-height: 1.6; resize: ver
   display: flex; align-items: center; justify-content: center;
   background: var(--chip-bg); color: #fff; opacity: 0; transition: opacity .12s;
 }
-.take-card:hover .take-del, .take-card:focus-within .take-del, .take-del.armed { opacity: 1; }
+.take-card:hover .take-del, .take-card:focus-within .take-del, .frame-card:hover .take-del, .frame-card:focus-within .take-del, .take-del.armed { opacity: 1; }
 .take-del:hover { background: rgba(0, 0, 0, .75); }
 .take-del.armed { background: var(--err); color: #fff; }
 @media (hover: none) { .take-del { opacity: .85; } }
@@ -376,3 +376,8 @@ textarea.field { height: auto; padding: 10px 14px; line-height: 1.6; resize: ver
 .project-menu { position: absolute; top: 16px; right: 16px; opacity: 0; transition: opacity .12s; z-index: 3; }
 .project-card:hover .project-menu, .project-menu.open, .project-menu:focus-within { opacity: 1; }
 @media (hover: none) { .project-menu { opacity: 1; } }
+
+/* 截帧 */
+.frame-tools { gap: 2px; padding: 2px; border-radius: 18px; background: var(--in); }
+.frame-tools .icon-btn { width: 32px; height: 32px; }
+.frame-use { height: 26px; padding: 0 8px; border-radius: 13px; font-size: 12px; color: var(--tx); }

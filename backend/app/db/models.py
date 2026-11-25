@@ -109,7 +109,7 @@ class Asset(TimestampMixin, Base):
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)
     duration: Mapped[float | None] = mapped_column(Float, nullable=True)
-    source: Mapped[str] = mapped_column(String(16), default="upload")  # upload / generated / import
+    source: Mapped[str] = mapped_column(String(16), default="upload")  # upload / generated / import / frame（从成片截的帧）
     name: Mapped[str] = mapped_column(String(300), default="")
     tags: Mapped[list[Any]] = mapped_column(default=list)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import { keys } from './hooks';
+import { assetItem, materialsOf, refKey, toSlots } from '../features/shots/materials';
 import type { AdapterCatalog, AigateApp, Asset, Credential, InputItem, ProviderConfig } from './types';
 
 const ck = {
@@ -98,4 +99,22 @@ export async function uploadAsset(file: File, projectId?: string | null): Promis
   form.append('file', file);
   if (projectId) form.append('project_id', projectId);
   return api<Asset>('/assets', { method: 'POST', body: form });
+}
+
+// ---- 截帧 ----
+
+/** 把成片里的一帧截成图片，后端直接存进本项目素材库 */
+export const captureFrame = (takeId: string, at: { time?: number; last?: boolean }) =>
+  api<Asset>(`/takes/${takeId}/frame`, { method: 'POST', json: at });
+
+/** 把一张图放到某个镜头的首帧 / 尾帧 / 参考里（读出现有素材，改一处再整体写回） */
+export async function putFrameOnShot(shotId: string, asset: Asset, where: 'first' | 'last' | 'ref') {
+  const m = materialsOf(await api<Record<string, InputItem[]>>(`/shots/${shotId}/inputs`));
+  const item = assetItem(asset);
+  if (where === 'ref') {
+    if (!m.refs.some((r) => refKey(r) === refKey(item))) m.refs.push(item);
+  } else {
+    m[where] = item;
+  }
+  return api<Record<string, InputItem[]>>(`/shots/${shotId}/inputs`, { method: 'PUT', json: { step_kind: 'video', slots: toSlots(m) } });
 }

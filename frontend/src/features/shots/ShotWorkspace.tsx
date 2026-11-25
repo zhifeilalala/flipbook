@@ -1,11 +1,12 @@
 import { ArrowRight, Lock, Unlock } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { useShotInputs } from '../../api/connections';
+import { useQueryClient } from '@tanstack/react-query';
+import { captureFrame, putFrameOnShot, useShotInputs } from '../../api/connections';
 import {
   useCleanupTakes, useDeleteTake, useGenerate, useJobAction, useProject, useProviders, useRerun, useScenes, useSelectTake, useTakes, useUpdateShot,
 } from '../../api/hooks';
-import type { Provider, Scene, Shot, Take } from '../../api/types';
+import type { Asset, Provider, Scene, Shot, Take } from '../../api/types';
 import Dropdown, { Option } from '../../components/Dropdown';
 import { SLOT_NAMES } from '../../lib/format';
 import { platform } from '../../platform';
@@ -15,7 +16,7 @@ import RefPanel from './RefPanel';
 import ResizeHandle, { PROMPT_H, SIDE_PANEL, useRestorePanels, VResizeHandle } from '../../components/ResizeHandle';
 import { setCurrentProject } from '../../lib/currentProject';
 import ShotList from './ShotList';
-import { Player, TakeGrid } from './TakeViewer';
+import { FrameTray, Player, TakeGrid } from './TakeViewer';
 
 export default function ShotWorkspace() {
   const { projectId = '' } = useParams();
@@ -31,6 +32,7 @@ export default function ShotWorkspace() {
   const shot = allShots.find((s) => s.id === shotId);
   const scene = scenes.data?.find((sc) => sc.id === shot?.scene_id);
   const pick = (s: Shot) => setSearch({ shot: s.id }, { replace: true });
+  const nextShot = shot ? allShots[allShots.findIndex((s) => s.id === shot.id) + 1] : undefined;
 
   // 模型和生成方式按项目记住，换镜头时保留
   const usable = (providers.data ?? []).filter((p) => p.ok && p.capabilities);
@@ -56,7 +58,8 @@ export default function ShotWorkspace() {
       {shot ? (
         <ShotMain key={shot.id} projectId={projectId} shot={shot} scene={scene}
           aspect={project.data?.aspect ?? '16:9'} providers={providers.data ?? []} provider={provider}
-          usable={usable} onProvider={chooseProvider} mode={mode} onMode={chooseMode} />
+          usable={usable} onProvider={chooseProvider} mode={mode} onMode={chooseMode}
+          nextShot={nextShot} onGoto={pick} />
       ) : (
         <main className="ws-main col" style={{ alignItems: 'center', justifyContent: 'center' }}>
           <div className="dim">{scenes.isLoading ? '加载中…' : '这个项目还没有镜头'}</div>
@@ -66,7 +69,7 @@ export default function ShotWorkspace() {
   );
 }
 
-function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable, onProvider, mode, onMode }: {
+function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable, onProvider, mode, onMode, nextShot, onGoto }: {
   projectId: string;
   shot: Shot;
   scene: Scene | undefined;
@@ -77,6 +80,8 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
   onProvider: (id: string) => void;
   mode: Mode;
   onMode: (m: Mode) => void;
+  nextShot: Shot | undefined;
+  onGoto: (s: Shot) => void;
 }) {
   const takes = useTakes(shot.id);
   const generate = useGenerate(projectId, shot.id);
@@ -152,6 +157,53 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
   const onDelete = (t: Take) => delTake.mutate(t.id, { onSuccess: () => { if (t.id === viewing?.id) setViewingId(undefined); } });
   const junk = list.filter((t) => t.status === 'failed' || t.status === 'canceled').length;
 
+  // 截帧：截下来的图已经在素材库里，这里只是摆出来方便马上用
+  const qc = useQueryClient();
+  const [frames, setFrames] = useState<Asset[]>([]);
+  const [capturing, setCapturing] = useState(false);
+  const [frameBusy, setFrameBusy] = useState(false);
+  const [frameNote, setFrameNote] = useState('');
+  const [frameError, setFrameError] = useState('');
+  const refreshLibrary = () => { for (const k of ['assets', 'library-summary']) qc.invalidateQueries({ queryKey: [k] }); };
+  const onCapture = async (t: Take, at: { time?: number; last?: boolean }) => {
+    setCapturing(true);
+    setFrameError('');
+    try {
+      const a = await captureFrame(t.id, at);
+      setFrames((xs) => [a, ...xs.filter((x) => x.id !== a.id)]);
+      setFrameNote('已存进素材库');
+      refreshLibrary();
+    } catch (e) {
+      setFrameError(e instanceof Error ? e.message : '截帧失败');
+    } finally {
+      setCapturing(false);
+    }
+  };
+  const applyFrame = async (a: Asset, where: 'first' | 'last' | 'ref' | 'next') => {
+    const target = where === 'next' ? nextShot : shot;
+    if (!target) return;
+    setFrameBusy(true);
+    setFrameError('');
+    try {
+      const slots = await putFrameOnShot(target.id, a, where === 'next' ? 'first' : where);
+      qc.setQueryData(['inputs', target.id], slots);
+      qc.invalidateQueries({ queryKey: ['shot-needs', target.id] });
+      if (where === 'first' || where === 'last') {
+        onMode('first_last');
+        setFrameNote(`已设为本镜头的${where === 'first' ? '首帧' : '尾帧'}，已切到「首尾帧」`);
+      } else if (where === 'ref') {
+        if (mode !== 'reference') onMode('reference');
+        setFrameNote('已加进本镜头的参考');
+      } else {
+        setFrameNote(`已设为 ${target.code} 的首帧`);
+      }
+    } catch (e) {
+      setFrameError(e instanceof Error ? e.message : '没放上去');
+    } finally {
+      setFrameBusy(false);
+    }
+  };
+
   const error = generate.error ?? select.error ?? rerun.error ?? jobAction.error ?? delTake.error ?? cleanup.error;
 
   return (
@@ -166,7 +218,19 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
 
         <Player take={viewing} shotCode={shot.code} providerName={providerName} currentProvider={provider}
           onSelect={onSelect} onRerun={onRerun} onJob={onJob}
-          busy={select.isPending || rerun.isPending || jobAction.isPending || delTake.isPending} />
+          busy={select.isPending || rerun.isPending || jobAction.isPending || delTake.isPending}
+          onCapture={onCapture} capturing={capturing} />
+
+        {frameError && <div className="error-box">{frameError}</div>}
+        <FrameTray frames={frames} nextShotCode={nextShot?.code} busy={frameBusy} note={frameNote}
+          onUse={applyFrame} onDismiss={(a) => setFrames((xs) => xs.filter((x) => x.id !== a.id))}
+          onClear={() => { setFrames([]); setFrameNote(''); }} />
+        {nextShot && frameNote.startsWith(`已设为 ${nextShot.code}`) && (
+          <div className="row small" style={{ gap: 8 }}>
+            <span className="dim">下一个镜头的首帧放好了。</span>
+            <button className="btn sm primary" onClick={() => { onMode('first_last'); onGoto(nextShot); }}>去 {nextShot.code}，用首尾帧生成 <ArrowRight size={14} /></button>
+          </div>
+        )}
 
         {list.length > 0 && (
           <div className="takes-box col" style={{ gap: 10 }}>

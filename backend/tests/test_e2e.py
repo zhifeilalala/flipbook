@@ -97,6 +97,19 @@ def test_api_smoke(tmp_path, monkeypatch):
             asyncio.run(asyncio.sleep(0.1))
         assert t["status"] == "done", t
         assert c.get(t["output"]["url"]).status_code == 200
+        # 截帧：指定时间、最后一帧，都进本项目素材库，来历指向成片
+        f1 = c.post(f"/api/v1/takes/{t['id']}/frame", json={"time": 1.0})
+        assert f1.status_code == 201, f1.text
+        f1 = f1.json()
+        assert f1["kind"] == "image" and f1["source"] == "frame" and f1["project_id"] == p["id"]
+        assert f1["width"] and f1["name"].endswith("_T1_1.00s.png")
+        assert c.get(f1["url"]).status_code == 200
+        fl = c.post(f"/api/v1/takes/{t['id']}/frame", json={"last": True}).json()
+        assert fl["name"].endswith("_尾帧.png") and fl["id"] != f1["id"]
+        late = c.post(f"/api/v1/takes/{t['id']}/frame", json={"time": 999}).json()
+        assert late["id"] == fl["id"]          # 超出结尾退回最后一帧，同内容复用
+        detail = c.get(f"/api/v1/assets/{f1['id']}/detail").json()
+        assert [(x["asset"]["id"], x["role"]) for x in detail["inputs"]] == [(t["output"]["id"], "frame")]
         sel = c.post(f"/api/v1/shots/{shot['id']}/select", json={"take_id": t["id"]}).json()
         assert sel["selected_take_id"] == t["id"] and sel["status"] == "selected"
         projects = c.get("/api/v1/projects").json()

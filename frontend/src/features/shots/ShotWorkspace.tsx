@@ -2,6 +2,7 @@ import { ArrowRight, Lock, Unlock } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useShotInputs } from '../../api/connections';
+import { canMakeVideo } from '../../api/images';
 import {
   useCleanupTakes, useDeleteTake, useGenerate, useJobAction, useProject, useProviders, useRerun, useScenes, useSelectTake, useTakes, useUpdateShot,
 } from '../../api/hooks';
@@ -34,7 +35,7 @@ export default function ShotWorkspace() {
   const pick = (s: Shot) => setSearch({ shot: s.id }, { replace: true });
 
   // 模型和生成方式按项目记住，换镜头时保留
-  const usable = (providers.data ?? []).filter((p) => p.ok && p.capabilities);
+  const usable = (providers.data ?? []).filter((p) => p.ok && canMakeVideo(p));   // 出图模型在生图弹窗里选
   const [providerId, setProviderId] = useState<string>();
   const [mode, setMode] = useState<Mode>('reference');
   useEffect(() => {
@@ -313,7 +314,7 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
 
         <div className="col" style={{ gap: 8 }}>
           {mode !== 'first_last' && <div className="label">参考素材</div>}
-          <RefPanel projectId={projectId} shot={shot} mode={mode} caps={caps} materials={materials} />
+          <RefPanel projectId={projectId} shot={shot} mode={mode} caps={caps} materials={materials} aspect={effAspect} />
         </div>
 
         <ShotInfo shot={shot} />

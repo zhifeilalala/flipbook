@@ -26,6 +26,7 @@ from app.storage import Storage
 
 log = logging.getLogger(__name__)
 ACTIVE = ("queued", "running")
+KINDS = ("generate", "image")   # image：生图任务，不挂 Take（见 domain/imagegen.py）
 
 
 def utcnow() -> datetime:
@@ -65,12 +66,12 @@ class Worker:
         now = utcnow()
         async with self.sessionmaker() as s:
             jobs = (await s.execute(
-                select(Job).where(Job.kind == "generate", Job.status.in_(ACTIVE),
+                select(Job).where(Job.kind.in_(KINDS), Job.status.in_(ACTIVE),
                                   or_(Job.next_check_at.is_(None), Job.next_check_at <= now))
                 .order_by(Job.created_at)
             )).scalars().all()
             running = dict((await s.execute(
-                select(Job.provider, func.count()).where(Job.kind == "generate", Job.status == "running",
+                select(Job.provider, func.count()).where(Job.kind.in_(KINDS), Job.status == "running",
                                                          Job.external_id.is_not(None))
                 .group_by(Job.provider)
             )).all())
@@ -98,7 +99,7 @@ class Worker:
                 await asyncio.wait(self._tasks, timeout=1)
             async with self.sessionmaker() as s:
                 n = (await s.execute(select(func.count()).select_from(Job)
-                                     .where(Job.kind == "generate", Job.status.in_(ACTIVE)))).scalar()
+                                     .where(Job.kind.in_(KINDS), Job.status.in_(ACTIVE)))).scalar()
             if not n and not self._tasks:
                 return
             if asyncio.get_running_loop().time() > deadline:
@@ -123,7 +124,7 @@ class Worker:
             job = await s.get(Job, job_id)
             if job is None or job.status not in ACTIVE:
                 return
-            take = await s.get(Take, job.payload.get("take_id"))
+            take = (await s.get(Take, job.payload["take_id"]) if job.payload.get("take_id") else None)
             try:
                 provider = self.registry.get(job.provider)
                 if job.external_id is None:
@@ -171,6 +172,9 @@ class Worker:
         files = await provider.fetch(job.external_id)
         if not files:
             raise ProviderError("模型没有返回文件", retryable=False)
+        if take is None:
+            await self._finish_image(s, job, files)
+            return
         project_id = await self._project_of(s, take)
         assets = []
         for f in files:
@@ -192,6 +196,28 @@ class Worker:
             shot = await s.get(Shot, take.shot_id)
             if shot and shot.status in ("pending", "generating"):
                 shot.status = "review"
+        job.payload = {**job.payload, "output_asset_ids": [a.id for a in assets]}
+
+    async def _finish_image(self, s: AsyncSession, job: Job, files) -> None:
+        """生图任务完成：图片全部进素材库（名字带用途），记下参考图来历。放到哪由界面决定。"""
+        project_id = job.payload.get("project_id")
+        label = job.payload.get("label") or "生图"
+        assets = []
+        seq = job.payload.get("seq") or 1
+        for i, f in enumerate(files):
+            local: Path = await download(f, self.tmp_dir)
+            stem = f"{label}_{seq}" + (f"-{i + 1}" if len(files) > 1 else "")
+            name = await unique_name(s, project_id, f"{stem}{Path(f.filename).suffix or '.png'}")
+            a = await ingest_file(s, self.storage, local, project_id=project_id, source="generated",
+                                  name=name, move=True, reuse=False)
+            a.tags = ["生图"]
+            assets.append(a)
+        for a in assets:
+            for slot, items in (job.payload.get("params", {}).get("slots") or {}).items():
+                for it in items:
+                    s.add(Lineage(child_asset_id=a.id, parent_asset_id=it.get("asset_id"),
+                                  parent_entity_id=it.get("entity_id"), role=slot))
+        job.status, job.progress, job.error = "done", 1.0, None
         job.payload = {**job.payload, "output_asset_ids": [a.id for a in assets]}
 
     def _fail(self, job: Job, take: Take | None, message: str, *, retryable: bool, detail: Any = None) -> None:
@@ -216,9 +242,9 @@ class Worker:
 
     def _publish(self, job: Job, take: Take | None) -> None:
         etype = {"done": "job.done", "failed": "job.failed", "canceled": "job.canceled"}.get(job.status, "job.progress")
-        self.bus.publish(etype, job_id=job.id, status=job.status, progress=job.progress,
+        self.bus.publish(etype, job_id=job.id, kind=job.kind, status=job.status, progress=job.progress,
                          take_id=take.id if take else None, shot_id=take.shot_id if take else None,
-                         error=job.error)
+                         target_key=job.payload.get("target_key"), error=job.error)
 
 
 def _pick_output(assets, step_kind: str):

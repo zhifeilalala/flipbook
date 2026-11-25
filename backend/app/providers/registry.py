@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from app.config import Settings
 from app.providers.aigate_studio import AigateStudioProvider
+from app.providers.bailian_image import BailianImageProvider
 from app.providers.base import Provider
 from app.providers.comfy_aigate import ComfyAigateProvider
 from app.providers.comfy_local import ComfyLocalProvider
@@ -47,25 +48,40 @@ def _aigate_studio(pid, name, opts, secret, settings):
     return AigateStudioProvider(pid, name, token=secret, **opts)
 
 
+def _bailian_image(pid, name, opts, secret, settings):
+    return BailianImageProvider(pid, name, token=secret, **opts)
+
+
 ADAPTERS: dict[str, Factory] = {
+    "bailian_image": _bailian_image,
     "aigate_studio": _aigate_studio,
     "comfy_local": _comfy_local,
     "comfy_aigate": _comfy_aigate,
     "mock": _mock,
 }
 
-# 界面「添加模型」用的说明。credential：需要哪类密钥（None = 不需要）
+# 界面「添加模型」用的说明。
+# credential：需要哪类密钥（None = 不需要）。一个平台一类密钥，同一把可以给这个平台的多个模型用。
+# outputs：这种接入能出什么（video / image；以后的对话模型是 chat），界面按它分组。
+#   真正的能力以模型实例的 capabilities().step_kinds 为准（aigate 工作流两种都可能）。
 CATALOG: list[dict[str, Any]] = [
-    {"adapter": "aigate_studio", "label": "aigate 云扉工作流", "credential": "aigate",
+    {"adapter": "bailian_image", "label": "阿里云百炼 · 生图", "credential": "dashscope", "outputs": ["image"],
+     "description": "千问图像 qwen-image、Z-Image 等。按张计费，填百炼 API Key、选型号就能用。"},
+    {"adapter": "aigate_studio", "label": "aigate 云扉工作流", "credential": "aigate", "outputs": ["video", "image"],
      "description": "云扉工坊上的现成工作流，按次计费，不用开机器。粘贴工作流链接，自动读取参数。"},
-    {"adapter": "comfy_local", "label": "自己的 ComfyUI", "credential": None,
+    {"adapter": "comfy_local", "label": "自己的 ComfyUI", "credential": None, "outputs": ["video", "image"],
      "description": "本机或局域网里的 ComfyUI。需要一份「导出 (API)」的工作流和对应的映射 YAML。"},
-    {"adapter": "comfy_aigate", "label": "aigate 托管实例", "credential": "aigate",
+    {"adapter": "comfy_aigate", "label": "aigate 托管实例", "credential": "aigate", "outputs": ["video", "image"],
      "description": "在 aigate 上自己开的 ComfyUI 实例（按时长计费）。需要 appId 和映射 YAML。"},
-    {"adapter": "mock", "label": "Mock 测试", "credential": None,
-     "description": "几秒后返回一段测试视频，不花钱，用来试界面和队列。"},
+    {"adapter": "mock", "label": "Mock 测试", "credential": None, "outputs": ["video", "image"],
+     "description": "几秒后返回一段测试视频或测试图，不花钱，用来试界面和队列。"},
 ]
-CREDENTIAL_KINDS = {"aigate": "aigate API Token"}
+CREDENTIAL_KINDS = {"aigate": "aigate API Token", "dashscope": "阿里云百炼 API Key"}
+# 新建密钥时的提示：去哪里拿
+CREDENTIAL_HELP = {
+    "aigate": "在 studio.aigate.cc/dashboard/token 创建的 API Token",
+    "dashscope": "百炼控制台 → API-KEY 里创建的 sk-…（北京地域）",
+}
 
 
 @dataclass

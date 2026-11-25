@@ -11,11 +11,12 @@ import { setCurrentProject, useCurrentProject } from '../../lib/currentProject';
 import { platform } from '../../platform';
 import AssetDetailPanel from './AssetDetailPanel';
 import EntityDetailPanel from './EntityDetailPanel';
+import ImageGenDialog from '../imagegen/ImageGenDialog';
 import { KIND_NAMES } from './names';
 
 type Cat = { group: 'entity'; kind: EntityKind } | { group: 'asset'; kind: string } | { group: 'all' } | { group: 'generated' } | { group: 'needs' };
 
-const CAT_TITLES: Record<string, string> = { all: '全部文件', generated: '生成的成片', needs: '待补清单' };
+const CAT_TITLES: Record<string, string> = { all: '全部文件', generated: 'AI 生成的', needs: '待补清单' };
 
 const ENTITY_KINDS: EntityKind[] = ['character', 'location', 'style', 'prop'];
 const FILE_KINDS = ['image', 'video', 'audio', 'doc'];
@@ -36,6 +37,7 @@ export default function LibraryPage() {
     return id ? { type: 'entity', id } : null;
   });
   const [busy, setBusy] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
 
   // 没指定项目、或指定的项目已经删除时：跟着「当前项目」，再不行用最近的项目；一个项目都没有就看全局
@@ -159,7 +161,7 @@ export default function LibraryPage() {
         {FILE_KINDS.map((k) => <CatBtn key={k} c={{ group: 'asset', kind: k }} label={KIND_NAMES[k]} n={summary.data?.assets[k as 'image']} />)}
         <div className="label">智能分组</div>
         {!global && <CatBtn c={{ group: 'needs' }} label="待补清单" n={missingCount || undefined} />}
-        <CatBtn c={{ group: 'generated' }} label="生成的成片" n={summary.data?.generated} />
+        <CatBtn c={{ group: 'generated' }} label="AI 生成的" n={summary.data?.generated} />
       </aside>
 
       <section className="col lib-main">
@@ -173,6 +175,9 @@ export default function LibraryPage() {
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索" style={{ flex: 1, minWidth: 0, background: 'none', border: 0, outline: 'none' }} />
           </label>
           <button className="btn" onClick={upload} disabled={busy || (!global && !projectId)}><Upload size={16} /> {busy ? '上传中…' : '上传文件'}</button>
+          <button className="btn" onClick={() => setGenerating(true)} disabled={!global && !projectId} title="用出图模型生成图片，存进当前素材库">
+            <Sparkles size={16} /> AI 生图
+          </button>
           {cat.group === 'entity' && (
             <button className="btn primary" onClick={newEntity} disabled={!global && !projectId}><Plus size={16} /> 新建{KIND_NAMES[cat.kind]}</button>
           )}
@@ -246,6 +251,12 @@ export default function LibraryPage() {
         {(cat.group === 'asset' || cat.group === 'all' || cat.group === 'generated') && assets.data?.length === 0 && <Empty text="这里还是空的。上传文件，或者在镜头里生成。" />}
       </section>
 
+      {generating && (
+        <ImageGenDialog projectId={targetProject ?? null} title={`AI 生图 · ${global ? '全局素材' : project?.name ?? ''}`}
+          target={null} aspect={project?.aspect} useLabel="查看"
+          onUse={(a) => { setCat({ group: 'generated' }); setSelected({ type: 'asset', id: a.id }); setGenerating(false); }}
+          onClose={() => setGenerating(false)} />
+      )}
       {selected && (
         <aside className="panel lib-detail col">
           {selected.type === 'entity'

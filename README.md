@@ -73,6 +73,7 @@ npm run dev
 
 - **导入分镜**：首页「导入分镜 JSON」，粘贴或选文件，也可以把 .json 直接拖到首页。让外部 AI 生成分镜的提示词在 `schemas/外部AI拆分镜提示词.md`，示例在 `schemas/shotlist.example.json`。
 - **生成与挑选**：进项目后选镜头 → 右侧选模型、时长、画幅 → 底部写提示词点「生成」（Ctrl/⌘ + Enter）→ 点 Take 放到播放器 →「选用这条」。
+- **生成图片**：先在「模型与密钥」添加「阿里云百炼 · 生图」（填百炼 API Key，选 qwen-image / Z-Image 型号）。之后镜头的首帧、尾帧、参考图，设定的「角色版提示词」旁边，素材库顶部，都有「AI 生成」：同一个弹窗，生成的图全进素材库，点「用这张」放到对应位置。
 - **手机或另一台电脑访问**：后端用 `uvicorn app.main:app --host 0.0.0.0 --port 8700` 启动，前端 `npm run dev -- --host`，再在设置里填后端地址，并把前端地址加进 config.toml 的 `cors_origins`。
 
 ## 测试
@@ -99,7 +100,7 @@ backend/
     db/          数据表
     domain/      资产入库、发起生成
     jobs/        worker、下载、事件
-    providers/   模型适配器：mock、comfy_local、comfy_aigate；workflow.py 是映射逻辑
+    providers/   模型适配器：mock、comfy_local、comfy_aigate、aigate_studio、bailian_image（百炼生图）；workflow.py 是映射逻辑
     storage/     本地存储（S3 在路线第 6 步）
     media/       ffprobe
     cli.py       命令行

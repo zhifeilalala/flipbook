@@ -2,19 +2,19 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Blocks, Clapperboard, ExternalLink, KeyRound, Pencil, Plug, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { api, ApiError } from '../../api/client';
+import { api, ApiError, mediaUrl } from '../../api/client';
 import {
   useAdapters, useCredentials, useDeleteConfig, useDeleteCredential, useProviderConfigs, useSaveConfig, useTestConfig,
 } from '../../api/connections';
 import { useProviders } from '../../api/hooks';
-import type { Asset, Credential, ProviderConfig } from '../../api/types';
+import type { Asset, Credential, ImageJob, ProviderConfig } from '../../api/types';
 import Dialog from '../../components/Dialog';
 import MediaThumb from '../../components/MediaThumb';
 import { SLOT_NAMES, timeAgo } from '../../lib/format';
 import CredentialDialog from './CredentialDialog';
 import ModelDialog from './ModelDialog';
 
-const SETTING_NAMES: Record<string, string> = { base_url: '地址', workflow: '工作流', instance_id: '实例' };
+const SETTING_NAMES: Record<string, string> = { model: '型号', base_url: '地址', workflow: '工作流', instance_id: '实例' };
 
 type Sel = { type: 'model' | 'key'; id: string } | null;
 
@@ -25,6 +25,7 @@ type Sel = { type: 'model' | 'key'; id: string } | null;
 export default function ModelsPage() {
   const configs = useProviderConfigs();
   const creds = useCredentials();
+  const catalog = useAdapters();
   const health = useProviders();
   const save = useSaveConfig();
   const [sel, setSel] = useState<Sel>(null);
@@ -39,6 +40,14 @@ export default function ModelsPage() {
   }, [configs.data, sel]);
 
   const models = [...(configs.data ?? [])].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+  // 按「出什么」分组：能力里有 video 的算视频模型，只出图的算图片模型（以后的对话模型再加一组）
+  const outputsOf = (c: ProviderConfig): string[] =>
+    c.capabilities ? [...(c.capabilities.step_kinds.includes('video') ? ['video'] : []), ...(c.capabilities.step_kinds.includes('keyframe') ? ['image'] : [])]
+      : catalog.data?.adapters.find((a) => a.adapter === c.adapter)?.outputs.slice(0, 1) ?? ['video'];
+  const groups = [
+    { id: 'video', label: '视频模型', items: models.filter((m) => outputsOf(m).includes('video')) },
+    { id: 'image', label: '图片模型', items: models.filter((m) => !outputsOf(m).includes('video') && outputsOf(m).includes('image')) },
+  ];
   const model = sel?.type === 'model' ? configs.data?.find((c) => c.id === sel.id) : undefined;
   const key = sel?.type === 'key' ? creds.data?.find((k) => k.id === sel.id) : undefined;
 
@@ -62,7 +71,10 @@ export default function ModelsPage() {
         </div>
         {configs.isLoading && <div className="small dim">加载中…</div>}
         {configs.error && <div className="error-box">{configs.error.message}</div>}
-        {models.map((c) => (
+        {groups.filter((g) => g.items.length).map((g) => (
+          <div key={g.id} className="col" style={{ gap: 4 }}>
+            <div className="tiny dim" style={{ padding: '8px 4px 2px' }}>{g.label} · {g.items.length}</div>
+            {g.items.map((c) => (
           <div key={c.id} role="button" tabIndex={0} className={`models-item ${sel?.id === c.id ? 'on' : ''}`}
             onClick={() => setSel({ type: 'model', id: c.id })}
             onKeyDown={(e) => e.key === 'Enter' && setSel({ type: 'model', id: c.id })}
@@ -75,6 +87,8 @@ export default function ModelsPage() {
             <button className={`switch ${c.enabled ? 'on' : ''}`} role="switch" aria-checked={c.enabled}
               aria-label={`${c.enabled ? '停用' : '启用'} ${c.name}`} title={c.enabled ? '停用' : '启用'}
               onClick={(e) => { e.stopPropagation(); save.mutate({ id: c.id, enabled: !c.enabled }); }} disabled={save.isPending} />
+          </div>
+            ))}
           </div>
         ))}
         {configs.data?.length === 0 && <div className="small dim" style={{ padding: 8 }}>还没有模型。</div>}
@@ -116,7 +130,7 @@ export default function ModelsPage() {
       </section>
 
       {editing && <ModelDialog config={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
-      {editingKey && <CredentialDialog credential={editingKey === 'new' ? undefined : editingKey} onClose={() => setEditingKey(null)} />}
+      {editingKey && <CredentialDialog credential={editingKey === 'new' ? undefined : editingKey} pickKind onClose={() => setEditingKey(null)} />}
     </main>
   );
 }
@@ -142,7 +156,14 @@ function ModelDetail({ c, dot, onEdit, onDeleted, onOpenKey }: {
   const catalog = useAdapters();
   const save = useSaveConfig();
   const test = useTestConfig();
-  const recent = useQuery({ queryKey: ['provider-recent', c.id], queryFn: () => api<Recent[]>(`/provider-configs/${c.id}/recent?limit=12`) });
+  const isImage = !!c.capabilities && !c.capabilities.step_kinds.includes('video');
+  const recent = useQuery({ queryKey: ['provider-recent', c.id], queryFn: () => api<Recent[]>(`/provider-configs/${c.id}/recent?limit=12`), enabled: !isImage });
+  const recentImages = useQuery({
+    queryKey: ['image-jobs', 'provider', c.id],
+    queryFn: () => api<ImageJob[]>(`/images/jobs?provider=${c.id}&limit=24`),
+    enabled: isImage,
+  });
+  const images = (recentImages.data ?? []).flatMap((j) => j.outputs.map((a) => ({ a, j }))).slice(0, 12);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   useEffect(() => setResult(null), [c.id]);
@@ -187,8 +208,8 @@ function ModelDetail({ c, dot, onEdit, onDeleted, onOpenKey }: {
       )}
 
       <div className="stat-row">
-        <Stat label="已生成" value={`${c.take_count} 条`} />
-        <Stat label="类型" value={caps ? caps.step_kinds.map((k) => (k === 'video' ? '视频' : k === 'keyframe' ? '出图' : k)).join(' / ') : '—'} />
+        <Stat label="已生成" value={isImage ? `${images.length}${images.length >= 12 ? '+' : ''} 张` : `${c.take_count} 条`} />
+        <Stat label="出什么" value={caps ? caps.step_kinds.map((k) => (k === 'video' ? '视频' : k === 'keyframe' ? '图片' : k)).join(' / ') : '—'} />
         <Stat label="参考图上限" value={caps ? String(caps.slots.reference || caps.slots.character || 0) : '—'} />
         <Stat label="同时跑" value={caps ? `${caps.max_parallel} 条` : '—'} />
       </div>
@@ -249,6 +270,27 @@ function ModelDetail({ c, dot, onEdit, onDeleted, onOpenKey }: {
         </Block>
       )}
 
+      {isImage ? (
+        <Block title="最近生成">
+          {images.length ? (
+            <div className="recent-grid">
+              {images.map(({ a, j }) => (
+                <a key={a.id} href={mediaUrl(a.url)} target="_blank" rel="noreferrer" className="col recent-item" title={j.prompt}>
+                  <MediaThumb kind="image" url={a.url} ratio="1" rounded={10} />
+                  <div className="tiny dim row" style={{ gap: 4 }}>
+                    <span className="grow ellipsis">{a.name}</span>
+                    <span>{timeAgo(j.created_at)}</span>
+                  </div>
+                </a>
+              ))}
+            </div>
+          ) : (
+            <div className="row small dim" style={{ gap: 8, padding: '8px 0' }}>
+              <Clapperboard size={16} /> 还没用它出过图。镜头首尾帧、参考图、设定图旁边都有「AI 生成」。
+            </div>
+          )}
+        </Block>
+      ) : (
       <Block title="最近生成" extra={recent.data?.length ? <span className="tiny dim">点击跳到镜头</span> : null}>
         {recent.data?.length ? (
           <div className="recent-grid">
@@ -271,6 +313,7 @@ function ModelDetail({ c, dot, onEdit, onDeleted, onOpenKey }: {
           </div>
         )}
       </Block>
+      )}
 
       {deleting && <DeleteModel config={c} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
     </>

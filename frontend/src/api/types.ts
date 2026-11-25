@@ -193,12 +193,44 @@ export interface AdapterInfo {
   label: string;
   credential: string | null;
   description: string;
+  /** 这种接入能出什么：video / image（以后还有 chat） */
+  outputs: string[];
+}
+
+export interface BailianModel {
+  id: string;
+  label: string;
+  refs: number;
+  note: string;
 }
 
 export interface AdapterCatalog {
   adapters: AdapterInfo[];
   credential_kinds: Record<string, string>;
+  credential_help: Record<string, string>;
   aigate_sources: Record<string, string>;
+  bailian_models: BailianModel[];
+}
+
+// ---- 生图 ----
+
+/** 生成的图放到哪：镜头的首帧 / 尾帧 / 参考，或某个设定；不传就只进素材库 */
+export type ImageTarget =
+  | { type: 'shot'; shot_id: string; slot: 'first' | 'last' | 'ref' }
+  | { type: 'entity'; entity_id: string };
+
+export interface ImageJob {
+  id: string;
+  provider: string | null;
+  status: TakeStatus;
+  progress: number | null;
+  error: string | null;
+  prompt: string;
+  aspect: string | null;
+  seed: number | null;
+  target_key: string;
+  created_at: string;
+  outputs: Asset[];
 }
 
 export interface WorkflowField {

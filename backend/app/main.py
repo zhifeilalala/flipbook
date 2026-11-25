@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.api import assets, connections, jobs, library, projects, takes
+from app.api import assets, connections, images, jobs, library, projects, takes
 from app.config import get_settings
 from app.state import build_state
 
@@ -70,7 +70,7 @@ async def validation_error(_: Request, exc: RequestValidationError):
                          "detail": jsonable_encoder(exc.errors())}, status_code=422)
 
 
-for r in (projects.router, takes.router, assets.router, jobs.router, connections.router, library.router):
+for r in (projects.router, takes.router, assets.router, jobs.router, connections.router, library.router, images.router):
     app.include_router(r, prefix="/api/v1")
 
 

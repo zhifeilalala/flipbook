@@ -1,7 +1,7 @@
 import { Download, Plus, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { fetchAigateApp, useAdapters, useCredentials, useSaveConfig, useWorkflows } from '../../api/connections';
-import type { AdapterInfo, AigateApp, FieldMapping, ProviderConfig, WorkflowField } from '../../api/types';
+import type { AdapterInfo, AigateApp, BailianModel, FieldMapping, ProviderConfig, WorkflowField } from '../../api/types';
 import Dialog from '../../components/Dialog';
 import { SLOT_NAMES } from '../../lib/format';
 import CredentialDialog from './CredentialDialog';
@@ -14,6 +14,7 @@ const SOURCES_BY_TYPE: Record<WorkflowField['type'], string[]> = {
   audio: ['audio', 'empty'],
   video: ['motion', 'empty'],
 };
+export const OUTPUT_NAMES: Record<string, string> = { video: '视频', image: '图片', chat: '对话' };
 const TYPE_NAMES: Record<string, string> = { string: '文本', number: '数字', enum: '选项', image: '图片', audio: '音频', video: '视频' };
 
 /** 添加或编辑一个模型连接 */
@@ -29,13 +30,16 @@ export default function ModelDialog({ config, onClose }: { config?: ProviderConf
           {catalog.data?.adapters.map((a) => (
             <button key={a.adapter} onClick={() => setAdapter(a.adapter)} className="col"
               style={{ gap: 6, textAlign: 'left', padding: 14, borderRadius: 14, background: 'var(--in)' }}>
-              <span style={{ fontWeight: 600 }}>{a.label}</span>
+              <span className="row" style={{ gap: 6 }}>
+                <span style={{ fontWeight: 600 }} className="grow">{a.label}</span>
+                {a.outputs.map((o) => <span key={o} className={`chip ${o === 'image' ? 'acc' : ''}`} style={{ height: 20, fontSize: 11 }}>{OUTPUT_NAMES[o] ?? o}</span>)}
+              </span>
               <span className="small dim" style={{ lineHeight: 1.6 }}>{a.description}</span>
             </button>
           ))}
         </div>
       ) : info ? (
-        <ModelForm info={info} config={config} sources={catalog.data?.aigate_sources ?? {}} onClose={onClose}
+        <ModelForm info={info} config={config} sources={catalog.data?.aigate_sources ?? {}} bailianModels={catalog.data?.bailian_models ?? []} onClose={onClose}
           onBack={config ? undefined : () => setAdapter(undefined)} />
       ) : (
         <div className="dim">加载中…</div>
@@ -44,7 +48,8 @@ export default function ModelDialog({ config, onClose }: { config?: ProviderConf
   );
 }
 
-function ModelForm({ info, config, sources, onClose, onBack }: {
+function ModelForm({ info, config, sources, bailianModels, onClose, onBack }: {
+  bailianModels: BailianModel[];
   info: AdapterInfo;
   config?: ProviderConfig;
   sources: Record<string, string>;
@@ -52,7 +57,7 @@ function ModelForm({ info, config, sources, onClose, onBack }: {
   onBack?: () => void;
 }) {
   const s = config?.settings ?? {};
-  const [name, setName] = useState(config?.name ?? (info.adapter === 'mock' ? 'Mock · 测试视频' : ''));
+  const [name, setName] = useState(config?.name ?? (info.adapter === 'mock' ? 'Mock · 测试视频' : info.adapter === 'bailian_image' ? '千问图像 3.0' : ''));
   const [credentialId, setCredentialId] = useState<string | null>(config?.credential_id ?? null);
   const [addingKey, setAddingKey] = useState(false);
   const creds = useCredentials();
@@ -67,6 +72,10 @@ function ModelForm({ info, config, sources, onClose, onBack }: {
   const [delay, setDelay] = useState<number>(s.delay ?? 6);
   const [maxParallel, setMaxParallel] = useState<number>(s.max_parallel ?? 2);
   const [stepKind, setStepKind] = useState<string>(s.step_kind ?? 'video');
+  // 百炼生图
+  const [model, setModel] = useState<string>(s.model ?? 'qwen-image-3.0');
+  const [promptExtend, setPromptExtend] = useState<boolean>(s.prompt_extend ?? false);
+  const [dashBase, setDashBase] = useState<string>(s.base_url ?? 'https://dashscope.aliyuncs.com');
   const [fields, setFields] = useState<WorkflowField[]>(s.fields ?? []);
   const [mapping, setMapping] = useState<Record<string, FieldMapping>>(s.mapping ?? {});
   const [app, setApp] = useState<Pick<AigateApp, 'name' | 'intro' | 'image_url'> | null>(null);
@@ -96,6 +105,8 @@ function ModelForm({ info, config, sources, onClose, onBack }: {
     switch (info.adapter) {
       case 'aigate_studio':
         return { app_id: appIdText.trim(), fields, mapping, step_kind: stepKind, max_parallel: maxParallel };
+      case 'bailian_image':
+        return { model: model.trim(), prompt_extend: promptExtend, base_url: dashBase.trim(), max_parallel: maxParallel };
       case 'comfy_local':
         return { base_url: baseUrl.trim(), workflow };
       case 'comfy_aigate':
@@ -109,6 +120,7 @@ function ModelForm({ info, config, sources, onClose, onBack }: {
     name.trim() &&
     (!info.credential || credentialId) &&
     (info.adapter !== 'aigate_studio' || fields.length > 0) &&
+    (info.adapter !== 'bailian_image' || model.trim()) &&
     (info.adapter !== 'comfy_local' || (baseUrl && workflow)) &&
     (info.adapter !== 'comfy_aigate' || (appIdText && workflow));
 
@@ -124,6 +136,55 @@ function ModelForm({ info, config, sources, onClose, onBack }: {
 
   return (
     <div className="col scroll" style={{ gap: 16 }}>
+      {info.adapter === 'bailian_image' && (
+        <div className="col" style={{ gap: 8 }}>
+          <span className="label">型号</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 8 }}>
+            {bailianModels.map((m) => (
+              <button key={m.id} className="col" onClick={() => {
+                const prev = bailianModels.find((x) => x.id === model)?.label;
+                setModel(m.id);
+                if (!name.trim() || name === prev) setName(m.label);
+              }}
+                style={{ gap: 4, textAlign: 'left', padding: '10px 12px', borderRadius: 12, background: model === m.id ? 'var(--accs)' : 'var(--in)',
+                  outline: model === m.id ? '1px solid var(--acc)' : 'none' }}>
+                <span className="row" style={{ gap: 6 }}>
+                  <span style={{ fontWeight: 600 }} className="grow">{m.label}</span>
+                  <span className="tiny dim">{m.refs ? `参考×${m.refs}` : '只文生'}</span>
+                </span>
+                <span className="tiny dim mono">{m.id}</span>
+                <span className="tiny dim" style={{ lineHeight: 1.5 }}>{m.note}</span>
+              </button>
+            ))}
+          </div>
+          <label className="row small" style={{ gap: 8 }}>
+            <span className="dim" style={{ flex: 'none' }}>其他型号</span>
+            <input className="field mono" style={{ height: 34 }} value={model} onChange={(e) => setModel(e.target.value)}
+              placeholder="百炼上的模型名，比如 qwen-image-2.0-pro" />
+          </label>
+          <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
+            <label className="row small" style={{ gap: 8, cursor: 'pointer' }} title="百炼会先把提示词扩写一遍。我们的提示词是按镜头写好的，一般关掉更听话">
+              <button className={`switch ${promptExtend ? 'on' : ''}`} role="switch" aria-checked={promptExtend}
+                onClick={() => setPromptExtend(!promptExtend)} aria-label="让百炼扩写提示词" />
+              <span>让百炼扩写提示词</span>
+            </label>
+            <label className="row small" style={{ gap: 8 }}>
+              <span className="dim">同时最多</span>
+              <input className="field" type="number" min={1} max={16} value={maxParallel} style={{ width: 70, height: 34 }}
+                onChange={(e) => setMaxParallel(Math.max(1, Number(e.target.value) || 1))} />
+              <span className="dim">张</span>
+            </label>
+          </div>
+          <details>
+            <summary className="small dim" style={{ cursor: 'pointer' }}>接口地址（一般不用改）</summary>
+            <input className="field mono" style={{ marginTop: 8 }} value={dashBase} onChange={(e) => setDashBase(e.target.value)} />
+            <div className="tiny dim" style={{ marginTop: 6, lineHeight: 1.6 }}>
+              默认北京地域。新加坡用 https://dashscope-intl.aliyuncs.com；也可以换成控制台给的业务空间专属域名。Key 要和地域对应。
+            </div>
+          </details>
+        </div>
+      )}
+
       {info.adapter === 'aigate_studio' && (
         <div className="col" style={{ gap: 6 }}>
           <span className="label">工作流链接或 ID</span>

@@ -60,10 +60,13 @@ async def list_assets(project_id: str | None = None, kind: str | None = None, sc
     if source:
         stmt = stmt.where(Asset.source == source)
     if unfiled:
-        # 未归类：没放进任何设定的文件（生成的成片有自己的分组，不算）
+        # 未归类：没放进任何设定的文件（生成的视频成片有自己的分组，不算；生的图算，等着归类）
+        from sqlalchemy import and_, not_
+
         from app.db.models import EntityAsset
 
-        stmt = stmt.where(Asset.id.not_in(select(EntityAsset.asset_id)), Asset.source != "generated")
+        stmt = stmt.where(Asset.id.not_in(select(EntityAsset.asset_id)),
+                          not_(and_(Asset.source == "generated", Asset.kind == "video")))
     if q:
         stmt = stmt.where(Asset.name.contains(q))
     rows = (await s.execute(stmt.order_by(Asset.created_at.desc()).limit(min(limit, 1000)))).scalars().all()

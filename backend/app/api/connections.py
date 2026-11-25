@@ -18,7 +18,8 @@ from app.providers.aigate_studio import (
     parse_app_id,
 )
 from app.providers.base import ProviderError
-from app.providers.registry import ADAPTERS, CATALOG, CREDENTIAL_KINDS
+from app.providers.bailian_image import MODELS as BAILIAN_MODELS
+from app.providers.registry import ADAPTERS, CATALOG, CREDENTIAL_HELP, CREDENTIAL_KINDS
 from app.state import AppState
 
 router = APIRouter(tags=["connections"])
@@ -32,7 +33,9 @@ def _box(state: AppState):
 
 @router.get("/adapters")
 async def adapters():
-    return {"adapters": CATALOG, "credential_kinds": CREDENTIAL_KINDS, "aigate_sources": SOURCES}
+    return {"adapters": CATALOG, "credential_kinds": CREDENTIAL_KINDS, "credential_help": CREDENTIAL_HELP,
+            "aigate_sources": SOURCES,
+            "bailian_models": [{"id": k, "label": v["label"], "refs": v["refs"], "note": v["note"]} for k, v in BAILIAN_MODELS.items()]}
 
 
 @router.get("/workflows")

@@ -34,6 +34,9 @@ async def list_jobs(status: str | None = None, limit: int = 100, s: AsyncSession
             number, shot_id, shot_code, scene_code, project_id, project_name = row
             item.label = f"{project_name} · {scene_code} / {shot_code} · T{number}"
             item.project_id, item.shot_id = project_id, shot_id
+        elif j.kind == "image":
+            item.label = f"生图 · {j.payload.get('label') or ''}".rstrip(" ·")
+            item.project_id = j.payload.get("project_id")
         out.append(item)
     return out
 
@@ -51,11 +54,12 @@ async def cancel_job(job_id: str, s: AsyncSession = Depends(get_session), state:
         except Exception:  # noqa: BLE001 —— 取消失败也在本地标记取消
             pass
     job.status = "canceled"
-    take = await s.get(Take, job.payload.get("take_id"))
+    take = (await s.get(Take, job.payload["take_id"]) if job.payload.get("take_id") else None)
     if take:
         take.status = "canceled"
     await s.commit()
-    state.bus.publish("job.canceled", job_id=job.id, take_id=take.id if take else None)
+    state.bus.publish("job.canceled", job_id=job.id, kind=job.kind, take_id=take.id if take else None,
+                      target_key=job.payload.get("target_key"))
     return job
 
 
@@ -68,11 +72,12 @@ async def retry_job(job_id: str, s: AsyncSession = Depends(get_session), state: 
         raise bad_request("只有失败或取消的任务可以重试")
     job.status, job.external_id, job.attempts, job.error, job.progress, job.next_check_at = (
         "queued", None, 0, None, None, None)
-    take = await s.get(Take, job.payload.get("take_id"))
+    take = (await s.get(Take, job.payload["take_id"]) if job.payload.get("take_id") else None)
     if take:
         take.status = "queued"
     await s.commit()
-    state.bus.publish("job.progress", job_id=job.id, status=job.status, take_id=take.id if take else None)
+    state.bus.publish("job.progress", job_id=job.id, kind=job.kind, status=job.status, take_id=take.id if take else None,
+                      target_key=job.payload.get("target_key"))
     return job
 
 

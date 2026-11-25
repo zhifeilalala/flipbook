@@ -1,4 +1,4 @@
-import { Copy, Globe2, Plus, Trash2, X } from 'lucide-react';
+import { Copy, Globe2, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -8,6 +8,8 @@ import Dialog from '../../components/Dialog';
 import Dropdown, { Option } from '../../components/Dropdown';
 import MediaThumb from '../../components/MediaThumb';
 import { copyText } from '../home/shotlistPrompts';
+import ImageGenDialog from '../imagegen/ImageGenDialog';
+import { assetItem } from '../shots/materials';
 import LibraryPicker from './LibraryPicker';
 import { KIND_NAMES, ROLE_NAMES } from './names';
 
@@ -29,6 +31,7 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
   const [sheet, setSheet] = useState('');
   const [copied, setCopied] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [drag, setDrag] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -102,9 +105,13 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
           onClick={() => copyText(sheet).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); })}>
           <Copy size={13} /> {copied ? '已复制' : '复制'}
         </button>
+        <button className="btn ghost" style={{ height: 28, padding: '0 10px', fontSize: 13, color: 'var(--acc)' }}
+          onClick={() => setGenerating(true)} title="用出图模型直接生成设定图，挑好的加进这个设定">
+          <Sparkles size={13} /> AI 生成
+        </button>
       </div>
       <textarea className="field" rows={4} value={sheet} aria-label="设定图提示词"
-        placeholder="拿去外部生图工具生成设定图，再用下面的「加图」放进来。导入分镜时 AI 会一起写好；也可以自己写。"
+        placeholder="点「AI 生成」直接出图，或复制到外部工具生成后用下面的「加图」放进来。导入分镜时 AI 会一起写好；也可以自己写。"
         onChange={(ev) => setSheet(ev.target.value)} onBlur={() => sheet !== (e.image_prompt ?? '') && patch({ image_prompt: sheet })}
         style={{ resize: 'vertical', lineHeight: 1.6 }} />
 
@@ -158,6 +165,19 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
         <Trash2 size={16} /> 删除设定
       </button>
 
+      {generating && (
+        <ImageGenDialog projectId={e.project_id ?? projectId ?? null} title={`生成${SHEET_LABEL[e.kind]} · ${e.name}`}
+          target={{ type: 'entity', entity_id: e.id }} aspect={e.kind === 'character' ? '16:9' : e.kind === 'prop' ? '1:1' : '16:9'}
+          initialPrompt={sheet || e.description}
+          promptSources={[{ label: `${SHEET_LABEL[e.kind]}提示词`, text: sheet }, { label: '说明', text: e.description }]}
+          initialRefs={e.images.slice(0, 1).map((i) => assetItem(i.asset))}
+          useLabel="加进设定" usedIds={e.images.map((i) => i.asset.id)}
+          onUse={(a) => {
+            if (e.images.some((i) => i.asset.id === a.id)) return;
+            return writeImages([...e.images, { asset: a, role: e.images.length === 0 ? 'main' : 'other', order: 0 }]);
+          }}
+          onClose={() => setGenerating(false)} />
+      )}
       {picking && (
         <LibraryPicker projectId={e.project_id ?? projectId} allowEntities={false} kinds={['image']} title={`给「${e.name}」加图`}
           onClose={() => setPicking(false)}

@@ -11,6 +11,8 @@ interface ServerEvent {
   shot_id?: string;
   status?: string;
   progress?: number | null;
+  kind?: string;          // generate（视频 Take）/ image（生图）
+  target_key?: string;
 }
 
 /**
@@ -39,6 +41,8 @@ export function useServerEvents(): boolean {
           if (key === 'jobs') qc.invalidateQueries({ queryKey: keys.jobs });
           else if (key === 'projects') qc.invalidateQueries({ queryKey: keys.projects });
           else if (key === 'scenes') qc.invalidateQueries({ queryKey: ['scenes'] });
+          else if (key === 'images') qc.invalidateQueries({ queryKey: ['image-jobs'] });
+          else if (key === 'library') for (const k of ['assets', 'library-summary']) qc.invalidateQueries({ queryKey: [k] });
           else qc.invalidateQueries({ queryKey: keys.takes(key) });
         }
         pending.clear();
@@ -62,6 +66,12 @@ export function useServerEvents(): boolean {
           return;
         }
         invalidate('jobs');
+        if (e.kind === 'image') {
+          invalidate('images');
+          if (e.type === 'job.done') invalidate('library');
+          if (e.type === 'job.failed') platform.notify('生图失败', '有一张图没生成出来，可以在队列里重试');
+          return;
+        }
         if (e.shot_id) invalidate(e.shot_id);
         if (e.type === 'job.done' || e.type === 'shot.updated' || e.type === 'take.created') {
           invalidate('scenes');

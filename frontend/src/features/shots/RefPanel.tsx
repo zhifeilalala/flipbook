@@ -1,4 +1,4 @@
-import { FolderOpen, Plus, X } from 'lucide-react';
+import { FolderOpen, Plus, Sparkles, X } from 'lucide-react';
 import { useState, type DragEvent } from 'react';
 import { uploadAsset, useSetShotInputs } from '../../api/connections';
 import { useEntities } from '../../api/library';
@@ -6,6 +6,7 @@ import NeedsBar from './NeedsBar';
 import type { Capabilities, Shot } from '../../api/types';
 import MediaThumb from '../../components/MediaThumb';
 import { platform } from '../../platform';
+import ImageGenDialog from '../imagegen/ImageGenDialog';
 import LibraryPicker, { type Picked } from '../library/LibraryPicker';
 import { assetItem, fit, imageCount, kindOfFile, labelsOf, refCap, refKey, toSlots, type Materials, type Mode, type Ref } from './materials';
 
@@ -15,9 +16,10 @@ type ListName = 'refs' | 'audio' | 'motion';
  * 镜头的参考素材。不分类：图片按顺序叫 图1、图2…，音频 音1…，视频 视1…，在提示词里用 @ 引用。
  * 也可以放素材库里的设定（角色 / 场景…），生成时展开成它的全部图片。拖动调整顺序。
  */
-export default function RefPanel({ projectId, shot, mode, caps, materials }: {
+export default function RefPanel({ projectId, shot, mode, caps, materials, aspect }: {
   projectId: string;
   shot: Shot;
+  aspect?: string;
   mode: Mode;
   caps: Capabilities | null | undefined;
   materials: Materials;
@@ -27,6 +29,7 @@ export default function RefPanel({ projectId, shot, mode, caps, materials }: {
   const [error, setError] = useState('');
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [picker, setPicker] = useState<null | 'refs' | 'first' | 'last'>(null);
+  const [gen, setGen] = useState<null | 'ref' | 'first' | 'last'>(null);
   const entities = useEntities({ projectId, scope: 'all' });
 
   const save = (m: Materials) => setInputs.mutateAsync(toSlots(m)).catch((e) => setError(e.message));
@@ -76,6 +79,24 @@ export default function RefPanel({ projectId, shot, mode, caps, materials }: {
       }} />
   );
 
+  // 生图：首尾帧默认用画面提示词，并把镜头的参考图（角色、场景…）带过去保持一致
+  const genDialog = gen && (
+    <ImageGenDialog projectId={projectId} aspect={aspect}
+      title={`生成${gen === 'ref' ? '参考图' : gen === 'first' ? '首帧' : '尾帧'} · ${shot.code}`}
+      target={{ type: 'shot', shot_id: shot.id, slot: gen }}
+      initialPrompt={(gen === 'ref' ? '' : shot.image_prompt) || shot.description}
+      promptSources={[
+        { label: '画面提示词', text: shot.image_prompt ?? '' },
+        { label: '镜头描述', text: shot.description },
+        { label: '视频提示词', text: shot.prompt },
+      ]}
+      initialRefs={gen === 'ref' ? [] : materials.refs.filter((r) => r.kind === 'image' || r.type === 'entity')}
+      useLabel={gen === 'ref' ? '加进参考' : gen === 'first' ? '设为首帧' : '设为尾帧'}
+      usedIds={gen === 'ref' ? materials.refs.map((r) => r.id) : [materials[gen]?.id ?? '']}
+      onUse={(a) => gen === 'ref' ? addRefs([assetItem(a)]) : save({ ...materials, [gen]: assetItem(a) })}
+      onClose={() => setGen(null)} />
+  );
+
   if (mode === 'text') {
     return <div className="small dim" style={{ lineHeight: 1.6 }}>纯文生只用提示词。镜头里存的参考素材不会发送，切回「参考生成」还在。</div>;
   }
@@ -103,6 +124,10 @@ export default function RefPanel({ projectId, shot, mode, caps, materials }: {
                     <>
                       <MediaThumb kind="image" url={a.thumb_url} alt={a.name} ratio="16 / 10" rounded={0} />
                       <RemoveBtn label={a.name} onClick={() => save({ ...materials, [which]: undefined })} />
+                      <button className="icon-btn" aria-label={`重新生成${name}`} title={`AI 重新生成${name}`} onClick={() => setGen(which)}
+                        style={{ position: 'absolute', left: 3, top: 3, width: 22, height: 22, background: 'var(--chip-bg)', color: '#fff' }}>
+                        <Sparkles size={12} />
+                      </button>
                     </>
                   ) : off ? (
                     <div className="col tiny" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', color: '#c4c7c5' }}>
@@ -119,6 +144,11 @@ export default function RefPanel({ projectId, shot, mode, caps, materials }: {
                         style={{ justifyContent: 'center', gap: 6, color: '#c4c7c5', fontSize: 13 }}>
                         <FolderOpen size={15} /> 素材库
                       </button>
+                      <div style={{ height: 1, background: 'rgba(255,255,255,.12)', margin: '0 12px' }} />
+                      <button onClick={() => setGen(which)} className="row grow"
+                        style={{ justifyContent: 'center', gap: 6, color: '#c4c7c5', fontSize: 13 }}>
+                        <Sparkles size={15} /> AI 生成
+                      </button>
                     </div>
                   )}
                 </div>
@@ -129,6 +159,7 @@ export default function RefPanel({ projectId, shot, mode, caps, materials }: {
         </div>
         {error && <div className="error-box">{error}</div>}
         {pickerDialog}
+        {genDialog}
       </div>
     );
   }
@@ -184,16 +215,20 @@ export default function RefPanel({ projectId, shot, mode, caps, materials }: {
         <span className="dim tiny" style={{ whiteSpace: 'nowrap' }}>{counts}</span>
       </div>
       <div className="row" style={{ gap: 8 }}>
-        <button className="btn ghost grow" style={{ height: 32, justifyContent: 'center', fontSize: 13 }} onClick={() => setPicker('refs')}
+        <button className="btn ghost grow" style={{ height: 32, justifyContent: 'center', fontSize: 13, padding: '0 6px', whiteSpace: 'nowrap', gap: 4 }} onClick={() => setPicker('refs')}
           title="从素材库里已有的设定和文件里选">
-          <FolderOpen size={14} /> 从素材库选
+          <FolderOpen size={14} /> 素材库
         </button>
-        <button className="btn ghost grow" style={{ height: 32, justifyContent: 'center', fontSize: 13 }} onClick={add} disabled={busy}
+        <button className="btn ghost grow" style={{ height: 32, justifyContent: 'center', fontSize: 13, padding: '0 6px', whiteSpace: 'nowrap', gap: 4 }} onClick={add} disabled={busy}
           title="从电脑选文件，会同时存进本项目的素材库">
-          <Plus size={14} /> {busy ? '上传中' : '上传文件'}
+          <Plus size={14} /> {busy ? '上传中' : '上传'}
+        </button>
+        <button className="btn ghost grow" style={{ height: 32, justifyContent: 'center', fontSize: 13, padding: '0 6px', whiteSpace: 'nowrap', gap: 4 }} onClick={() => setGen('ref')}
+          title="用出图模型生成一张参考图（比如某个角度的角色、空镜场景）">
+          <Sparkles size={14} /> 生成
         </button>
       </div>
-      {all.length === 0 && <div className="tiny dim">还没有参考。上面点设定放进来，或从素材库选、上传文件。</div>}
+      {all.length === 0 && <div className="tiny dim">还没有参考。上面点设定放进来，或从素材库选、上传、AI 生成。</div>}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))', gap: 6 }}>
         {all.map(({ r, list }) => {
@@ -229,6 +264,7 @@ export default function RefPanel({ projectId, shot, mode, caps, materials }: {
       </div>
       {error && <div className="error-box">{error}</div>}
       {pickerDialog}
+      {genDialog}
     </div>
   );
 }

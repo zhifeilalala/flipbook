@@ -1,4 +1,4 @@
-import { Camera, Globe2, ImageOff, Plus, Search, Sparkles, Upload } from 'lucide-react';
+import { Camera, Globe2, ImageOff, Loader2, Plus, Search, Sparkles, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { uploadAsset } from '../../api/connections';
@@ -11,6 +11,7 @@ import { setCurrentProject, useCurrentProject } from '../../lib/currentProject';
 import { platform } from '../../platform';
 import AssetDetailPanel from './AssetDetailPanel';
 import EntityDetailPanel from './EntityDetailPanel';
+import FillMissing, { useGeneratingEntities } from './FillMissing';
 import ImageGenDialog from '../imagegen/ImageGenDialog';
 import { KIND_NAMES } from './names';
 
@@ -67,6 +68,7 @@ export default function LibraryPage() {
   const saveEntity = useSaveEntity();
   const needs = useLibraryNeeds(global ? undefined : projectId);
   const missingCount = needs.data?.filter((n) => n.image_count === 0).length ?? 0;
+  const generatingIds = useGeneratingEntities(cat.group === 'needs' ? projectId : undefined);
   const refresh = useRefreshLibrary();
   const project = projects.data?.find((p) => p.id === projectId);
   const targetProject = global ? null : projectId;
@@ -192,6 +194,7 @@ export default function LibraryPage() {
             <div className="small dim" style={{ lineHeight: 1.7 }}>
               分镜里写到的角色、场景、道具。缺图的排在前面；点一行打开设定，把图加进去就行，文件名随意。
             </div>
+            {projectId && needs.data && <FillMissing projectId={projectId} rows={needs.data} />}
             {needs.data?.map((n) => (
               <button key={`${n.kind}:${n.name}`} className={`needs-row ${selected?.id === n.entity_id ? 'on' : ''}`}
                 onClick={async () => {
@@ -207,9 +210,13 @@ export default function LibraryPage() {
                   </div>
                   <div className="tiny dim ellipsis">{n.shots.length} 个镜头：{n.shots.map((x) => x.code).join('、')}</div>
                 </div>
-                <span className="small" style={{ flex: 'none', color: n.image_count ? 'var(--ok)' : 'var(--warn)' }}>
-                  {n.image_count ? `${n.image_count} 张图` : n.entity_id ? '缺图' : '未建 · 缺图'}
-                </span>
+                {n.entity_id && generatingIds.has(n.entity_id) ? (
+                  <span className="small row" style={{ flex: 'none', gap: 4, color: 'var(--acc)' }}><Loader2 size={13} className="spin" /> 生成中</span>
+                ) : (
+                  <span className="small" style={{ flex: 'none', color: n.image_count ? 'var(--ok)' : 'var(--warn)' }}>
+                    {n.image_count ? `${n.image_count} 张图` : n.entity_id ? (n.has_prompt ? '缺图' : '缺图 · 没写提示词') : '未建 · 缺图'}
+                  </span>
+                )}
               </button>
             ))}
             {needs.data?.length === 0 && <Empty text="分镜里还没写角色、场景或道具。导入分镜时 AI 会列出来。" />}

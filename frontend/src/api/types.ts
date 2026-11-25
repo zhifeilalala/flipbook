@@ -342,5 +342,6 @@ export interface NeedsRow {
   entity_id: string | null;
   image_count: number;
   cover_url: string | null;
+  has_prompt: boolean;     // 写了设定图提示词，能一键生成
   shots: { id: string; code: string }[];
 }

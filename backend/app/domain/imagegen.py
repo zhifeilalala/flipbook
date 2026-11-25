@@ -68,7 +68,9 @@ async def enqueue_images(
     aspect: str | None = None,
     seed: int | None = None,
     extra: dict[str, Any] | None = None,
+    auto_attach: bool = False,
 ) -> list[Job]:
+    """auto_attach：完成后直接把图放进 target 设定（一键补图用），不等人挑。"""
     try:
         provider = registry.get(provider_id)
     except KeyError as e:
@@ -102,8 +104,42 @@ async def enqueue_images(
                   "slots": snap, "extra": extra or {}}
         job = Job(kind="image", provider=provider_id, payload={
             "params": params, "project_id": project_id, "target": target, "target_key": key, "label": label, "seq": start + i + 1,
+            "auto_attach": auto_attach,
         })
         s.add(job)
         jobs.append(job)
     await s.flush()
     return jobs
+
+
+# 一键补图时各类设定默认的画幅：角色版是横排三视图，道具单独一件
+KIND_ASPECT = {"character": "16:9", "location": "16:9", "style": "16:9", "prop": "1:1"}
+
+
+async def fill_entities(
+    s: AsyncSession, registry: ProviderRegistry, *, provider_id: str, project_id: str | None, entity_ids: list[str],
+) -> tuple[list[Job], list[dict[str, str]]]:
+    """给还没有图的设定各生成 1 张，用它自己的设定图提示词（没有就用说明），完成后自动放进设定。
+    已经有图、没写提示词、或已经在生成的跳过。返回（任务, 跳过的原因）。"""
+    from sqlalchemy import func, select
+
+    from app.db.models import Asset, EntityAsset
+
+    active = {j.payload.get("target_key") for j in (await s.execute(
+        select(Job).where(Job.kind == "image", Job.status.in_(("queued", "running"))))).scalars().all()}
+    jobs, skipped = [], []
+    for eid in dict.fromkeys(entity_ids):
+        e = await s.get(Entity, eid)
+        if e is None:
+            continue
+        n = (await s.execute(select(func.count()).select_from(EntityAsset).join(Asset, Asset.id == EntityAsset.asset_id)
+                             .where(EntityAsset.entity_id == eid, Asset.deleted_at.is_(None), Asset.kind == "image"))).scalar()
+        prompt = (e.image_prompt or e.description or "").strip()
+        reason = "已经有图" if n else "没写提示词" if not prompt else             "正在生成" if f"entity:{eid}" in active else ""
+        if reason:
+            skipped.append({"entity_id": eid, "name": e.name, "reason": reason})
+            continue
+        jobs += await enqueue_images(s, registry, provider_id=provider_id, prompt=prompt, project_id=project_id,
+                                     target={"type": "entity", "entity_id": eid}, count=1,
+                                     aspect=KIND_ASPECT.get(e.kind, "16:9"), auto_attach=True)
+    return jobs, skipped

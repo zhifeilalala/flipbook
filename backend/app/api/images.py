@@ -14,7 +14,7 @@ from app.api.deps import bad_request, get_session, get_state
 from app.api.schemas import AssetOut
 from app.db.models import Asset, Job
 from app.domain.generation import GenerationError
-from app.domain.imagegen import enqueue_images
+from app.domain.imagegen import enqueue_images, fill_entities
 from app.state import AppState
 
 router = APIRouter(tags=["images"])
@@ -84,6 +84,26 @@ async def generate_images(body: ImageGenIn, s: AsyncSession = Depends(get_sessio
     for j in jobs:
         state.bus.publish("job.created", job_id=j.id, kind="image", target_key=j.payload["target_key"])
     return await _out(s, state, jobs)
+
+
+class FillIn(BaseModel):
+    provider: str
+    project_id: str | None = None
+    entity_ids: list[str]
+
+
+@router.post("/images/fill-entities", status_code=202)
+async def fill(body: FillIn, s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
+    """一键补图：没图的设定各出 1 张，完成后自动放进设定。"""
+    try:
+        jobs, skipped = await fill_entities(s, state.registry, provider_id=body.provider, project_id=body.project_id,
+                                            entity_ids=body.entity_ids)
+    except GenerationError as e:
+        raise bad_request(str(e), "generation_rejected") from e
+    await s.commit()
+    for j in jobs:
+        state.bus.publish("job.created", job_id=j.id, kind="image", target_key=j.payload["target_key"])
+    return {"queued": len(jobs), "skipped": skipped}
 
 
 @router.get("/images/jobs", response_model=list[ImageJobOut])

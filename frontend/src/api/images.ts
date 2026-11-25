@@ -50,3 +50,25 @@ export function useGenerateImages() {
     },
   });
 }
+
+/** 这个项目所有的生图任务（待补清单看哪些设定正在生成） */
+export const useProjectImageJobs = (projectId: string | undefined) =>
+  useQuery({
+    queryKey: ['image-jobs', 'project', projectId],
+    queryFn: () => api<ImageJob[]>(`/images/jobs?project_id=${projectId}&limit=200`),
+    enabled: !!projectId,
+    refetchInterval: (q) => (q.state.data?.some((j) => j.status === 'queued' || j.status === 'running') ? 5000 : false),
+  });
+
+/** 一键补图：没图的设定各出 1 张，用它自己的提示词，完成后自动放进设定 */
+export function useFillEntities() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { provider: string; project_id?: string | null; entity_ids: string[] }) =>
+      api<{ queued: number; skipped: { entity_id: string; name: string; reason: string }[] }>('/images/fill-entities', { method: 'POST', json: body }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['image-jobs'] });
+      qc.invalidateQueries({ queryKey: ['jobs'] });
+    },
+  });
+}

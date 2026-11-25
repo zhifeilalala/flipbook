@@ -141,3 +141,46 @@ def test_image_job_with_mock(tmp_path):
         await state.engine.dispose()
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="需要 ffmpeg")
+def test_fill_entities_auto_attach(tmp_path):
+    from sqlalchemy import select
+
+    from app.config import load_settings
+    from app.db.models import Entity, EntityAsset, Project
+    from app.domain.imagegen import fill_entities
+    from app.state import build_state
+    from tests.test_e2e import write_config
+
+    async def run():
+        state = await build_state(load_settings(write_config(tmp_path)))
+        async with state.sessionmaker() as s:
+            p = Project(name="测试")
+            s.add(p)
+            await s.flush()
+            a = Entity(project_id=p.id, kind="character", name="博士", image_prompt="角色版，三视图")
+            b = Entity(project_id=p.id, kind="prop", name="打字机", description="1976 年的米色打字机")
+            c = Entity(project_id=p.id, kind="prop", name="空的")
+            s.add_all([a, b, c])
+            await s.flush()
+            jobs, skipped = await fill_entities(s, state.registry, provider_id="mock", project_id=p.id,
+                                                entity_ids=[a.id, b.id, c.id])
+            assert len(jobs) == 2 and [x["reason"] for x in skipped] == ["没写提示词"]
+            assert jobs[1].payload["params"]["aspect"] == "1:1"
+            # 再点一次：在跑的不会重复提交
+            again, skipped2 = await fill_entities(s, state.registry, provider_id="mock", project_id=p.id, entity_ids=[a.id])
+            assert not again and skipped2[0]["reason"] == "正在生成"
+            await s.commit()
+            ids = (a.id, b.id)
+
+        await state.worker.run_until_idle(timeout=60)
+
+        async with state.sessionmaker() as s:
+            for eid in ids:
+                rows = (await s.execute(select(EntityAsset).where(EntityAsset.entity_id == eid))).scalars().all()
+                assert [r.role for r in rows] == ["main"]
+                assert (await s.get(Entity, eid)).version == 2
+        await state.engine.dispose()
+
+    asyncio.run(run())

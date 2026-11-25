@@ -217,8 +217,22 @@ class Worker:
                 for it in items:
                     s.add(Lineage(child_asset_id=a.id, parent_asset_id=it.get("asset_id"),
                                   parent_entity_id=it.get("entity_id"), role=slot))
+        target = job.payload.get("target") or {}
+        if job.payload.get("auto_attach") and target.get("type") == "entity" and assets:
+            await self._attach(s, target["entity_id"], assets[0])
         job.status, job.progress, job.error = "done", 1.0, None
         job.payload = {**job.payload, "output_asset_ids": [a.id for a in assets]}
+
+    async def _attach(self, s: AsyncSession, entity_id: str, asset) -> None:
+        """一键补图：放进设定，设定原来没图就当封面。"""
+        from app.db.models import Entity, EntityAsset
+
+        e = await s.get(Entity, entity_id)
+        if e is None:
+            return
+        n = (await s.execute(select(func.count()).select_from(EntityAsset).where(EntityAsset.entity_id == e.id))).scalar()
+        s.add(EntityAsset(entity_id=e.id, asset_id=asset.id, role="main" if n == 0 else "other", order=n))
+        e.version += 1
 
     def _fail(self, job: Job, take: Take | None, message: str, *, retryable: bool, detail: Any = None) -> None:
         job.attempts += 1

@@ -6,6 +6,7 @@ import { useProject, useScenes } from '../../api/hooks';
 import type { Scene, Shot } from '../../api/types';
 import Dropdown, { Option } from '../../components/Dropdown';
 import ClipEditor from './ClipEditor';
+import ExportButton from './ExportButton';
 import { setCurrentProject } from '../../lib/currentProject';
 import { formatDuration } from '../../lib/format';
 
@@ -39,7 +40,6 @@ export default function RoughCutPage() {
   useEffect(() => { if (projectId) setCurrentProject(projectId); }, [projectId]);
 
   const [sceneId, setSceneId] = useState<string>('all');
-  const [gaps, setGaps] = useState<'skip' | 'hold'>('skip');
 
   // 所有镜头（时间线显示用）和能播的片段
   const { all, playable, total, picked, count } = useMemo(() => {
@@ -57,7 +57,7 @@ export default function RoughCutPage() {
         const tin = kind === 'video' ? Math.min(sh.selected_trim_in ?? 0, full) : 0;
         const tout = kind === 'video' ? Math.min(sh.selected_trim_out ?? full, full) : full;
         const dur = Math.max(0.1, tout - tin);
-        const plays = kind !== 'gap' || gaps === 'hold';
+        const plays = kind !== 'gap';     // 没选用的镜头不播，只在时间线上占一小格
         all.push({
           shot: sh, scene: sc, kind, dur, full, tin, tout,
           url: mediaUrl(sh.selected_url), thumb: mediaUrl(sh.selected_thumb),
@@ -67,7 +67,7 @@ export default function RoughCutPage() {
       }
     }
     return { all, playable: all.filter((c) => c.start >= 0), total: t, picked, count };
-  }, [scenes.data, sceneId, gaps]);
+  }, [scenes.data, sceneId]);
 
   // ---------- 播放 ----------
   const [idx, setIdx] = useState(0);
@@ -80,8 +80,8 @@ export default function RoughCutPage() {
   const clip = playable[idx];
   const slot = idx % 2;
 
-  // 换了场次 / 跳过方式：回到开头
-  useEffect(() => { setIdx(0); setLocal(0); seekRef.current = 0; setPlaying(false); }, [sceneId, gaps]);
+  // 换了场次：回到开头
+  useEffect(() => { setIdx(0); setLocal(0); seekRef.current = 0; setPlaying(false); }, [sceneId]);
 
   const go = useCallback((i: number, at = 0) => {
     if (i < 0 || i >= playable.length) {
@@ -224,10 +224,7 @@ export default function RoughCutPage() {
             </>
           )}
         </Dropdown>
-        <div className="seg" title="还没选用成片的镜头怎么处理">
-          <button className={gaps === 'skip' ? 'on' : ''} onClick={() => setGaps('skip')}>跳过未选用</button>
-          <button className={gaps === 'hold' ? 'on' : ''} onClick={() => setGaps('hold')}>黑场占位</button>
-        </div>
+        <ExportButton projectId={projectId} sceneId={sceneId === 'all' ? null : sceneId} disabled={picked === 0} />
       </div>
 
       {/* 播放器：两个 video 轮流用，下一段提前加载 */}
@@ -238,13 +235,6 @@ export default function RoughCutPage() {
             onEnded={() => { if (slot === i) go(idx + 1); }} />
         ))}
         {clip?.kind === 'image' && <img className="cut-media" src={clip.url} alt={clip.shot.code} />}
-        {clip?.kind === 'gap' && (
-          <div className="cut-gap col">
-            <div style={{ fontSize: 18, fontWeight: 600 }}>{clip.scene.code} / {clip.shot.code} · 还没选用</div>
-            <div className="small" style={{ maxWidth: 520, textAlign: 'center', lineHeight: 1.7, color: '#c4c7c5' }}>{clip.shot.description}</div>
-            <button className="btn sm" onClick={() => openShot(clip.shot)}>去生成 <ArrowRight size={14} /></button>
-          </div>
-        )}
         {!clip && (
           <div className="cut-gap col">
             <div className="small" style={{ color: '#c4c7c5', lineHeight: 1.8, textAlign: 'center' }}>

@@ -440,3 +440,9 @@ main.cut .seg button { padding: 0 12px; white-space: nowrap; }
 @media (max-width: 560px) { .cut-edit-row { grid-template-columns: 1fr; gap: 6px; } }
 .cut-edit-title { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; }
 .cut-edit-title:hover { color: var(--acc); }
+
+/* 粗剪导出 */
+.export-pill { gap: 8px; height: 34px; padding: 0 4px 0 12px; border-radius: 17px; background: var(--sf); }
+.export-pill.done { background: var(--accs); }
+.export-bar { width: 90px; height: 4px; border-radius: 2px; background: var(--in); overflow: hidden; }
+.export-bar > div { height: 100%; background: var(--acc); transition: width .3s; }

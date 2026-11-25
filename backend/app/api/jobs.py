@@ -34,6 +34,9 @@ async def list_jobs(status: str | None = None, limit: int = 100, s: AsyncSession
             number, shot_id, shot_code, scene_code, project_id, project_name = row
             item.label = f"{project_name} · {scene_code} / {shot_code} · T{number}"
             item.project_id, item.shot_id = project_id, shot_id
+        elif j.kind == "export":
+            item.label = f"导出粗剪 · {j.payload.get('label') or ''}".rstrip(" ·")
+            item.project_id = j.payload.get("project_id")
         elif j.kind == "image":
             item.label = f"生图 · {j.payload.get('label') or ''}".rstrip(" ·")
             item.project_id = j.payload.get("project_id")

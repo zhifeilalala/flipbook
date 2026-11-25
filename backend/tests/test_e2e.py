@@ -149,6 +149,20 @@ def test_api_smoke(tmp_path, monkeypatch):
         assert (mid["code"], mid2["code"]) == ("S01-2", "S01-3")
         order = [x["code"] for x in c.get(f"/api/v1/projects/{p['id']}/scenes").json()[0]["shots"]]
         assert order == ["S01", "S01-2", "S01-3", s2["code"]]
+        # 粗剪导出：入点 1 秒起的那段 + 后面 3 个没选用的镜头各放 3 秒黑场 → 一个 mp4 进素材库
+        ex = c.post(f"/api/v1/projects/{p['id']}/export", json={"gaps": "hold"})
+        assert ex.status_code == 202, ex.text
+        jid = ex.json()["job"]["id"]
+        for _ in range(300):
+            st = c.get(f"/api/v1/exports/{jid}").json()
+            if st["job"]["status"] != "running":
+                break
+            asyncio.run(asyncio.sleep(0.1))
+        assert st["job"]["status"] == "done", st
+        out = st["asset"]
+        assert out["kind"] == "video" and out["source"] == "export" and "_粗剪_" in out["name"]
+        assert abs(out["duration"] - (sh0["selected_duration"] - 1.0 + 3 * 3.0)) < 0.3, out["duration"]
+        assert c.get(out["url"]).status_code == 200
 
         # 分镜导入：新建项目，再合并一次（只更新文字，不重复建镜头）
         from pathlib import Path

@@ -126,15 +126,13 @@ export default function ClipEditor({ projectId, clip, video, fullTime, onPreview
 
   return (
     <div className="panel cut-edit col">
-      <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-        <span style={{ fontWeight: 600 }}>{clip.scene.code} / {clip.shot.code}</span>
-        <span className="small dim ellipsis grow" style={{ minWidth: 120 }} title={clip.shot.description}>{clip.shot.description}</span>
-        <Link className="btn sm ghost" to={`/projects/${projectId}?shot=${clip.shot.id}`}>去这个镜头 <ArrowRight size={14} /></Link>
-      </div>
-
-      <div className="cut-edit-row">
-        <span className="small dim">用哪条</span>
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+      {/* 第一行：哪个镜头 · 用哪条 · 范围数字和按钮 */}
+      <div className="row" style={{ gap: 10, flexWrap: 'wrap', rowGap: 6 }}>
+        <Link to={`/projects/${projectId}?shot=${clip.shot.id}`} className="cut-edit-title" title={`${clip.shot.description}
+点击去这个镜头`}>
+          {clip.scene.code} / {clip.shot.code} <ArrowRight size={13} />
+        </Link>
+        <div className="row" style={{ gap: 4 }} aria-label="用哪条">
           {done.map((t) => (
             <button key={t.id} className={`cut-take ${t.selected ? 'on' : ''}`} onClick={() => pickTake(t)} disabled={busy}
               title={t.selected ? `T${t.number}（正在用）` : `换用 T${t.number}`}>
@@ -142,32 +140,31 @@ export default function ClipEditor({ projectId, clip, video, fullTime, onPreview
               <span>T{t.number}{t.trim_in != null || t.trim_out != null ? ' ✂' : ''}</span>
             </button>
           ))}
-          {takes.isSuccess && done.length === 0 && <span className="small dim">这个镜头还没有生成好的 Take，先去镜头里生成。</span>}
+          {takes.isSuccess && done.length === 0 && <span className="small dim">还没有生成好的 Take</span>}
         </div>
+        <span className="grow" />
+        {canTrim && (
+          <>
+            <span className="small dim" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+              title={`入点 ${tin.toFixed(2)}s → 出点 ${tout.toFixed(2)}s`}>
+              保留 {(tout - tin).toFixed(1)}s / {clip.full.toFixed(1)}s
+            </span>
+            <button className="btn sm ghost" onClick={() => setIn(video?.currentTime ?? fullTime)} title="入点设在播放器当前位置（I）">[ 入点</button>
+            <button className="btn sm ghost" onClick={() => setOut(video?.currentTime ?? fullTime)} title="出点设在播放器当前位置（O）">出点 ]</button>
+            <button className="btn sm ghost" onClick={() => save(null, null, 'reset')} disabled={!trimmed} title="还原成整段"><RotateCcw size={13} /></button>
+          </>
+        )}
       </div>
 
-      {clip.kind === 'video' && selected && (
-        <div className="cut-edit-row">
-          <span className="small dim">保留范围</span>
-          <div className="col" style={{ gap: 8, minWidth: 0 }}>
-            <div ref={barRef} className="trim-bar">
-              <div className="trim-out" style={{ left: 0, width: pct(tin) }} />
-              <div className="trim-out" style={{ left: pct(tout), right: 0 }} />
-              <div className="trim-keep" style={{ left: pct(tin), width: `calc(${pct(tout)} - ${pct(tin)})` }} />
-              <span className="trim-now" style={{ left: pct(Math.min(clip.full, fullTime)) }} />
-              <button className="trim-handle in" style={{ left: pct(tin) }} onPointerDown={drag('in')} aria-label="拖动入点" title="拖动设入点" />
-              <button className="trim-handle out" style={{ left: pct(tout) }} onPointerDown={drag('out')} aria-label="拖动出点" title="拖动设出点" />
-            </div>
-            <div className="row small" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <span className="dim" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {tin.toFixed(2)}s → {tout.toFixed(2)}s · 保留 {(tout - tin).toFixed(1)} 秒 / 整段 {clip.full.toFixed(1)} 秒
-              </span>
-              <span className="grow" />
-              <button className="btn sm ghost" onClick={() => setIn(video?.currentTime ?? fullTime)} title="入点设在播放器当前位置（I）">[ 入点设在这里</button>
-              <button className="btn sm ghost" onClick={() => setOut(video?.currentTime ?? fullTime)} title="出点设在播放器当前位置（O）">出点设在这里 ]</button>
-              {trimmed && <button className="btn sm ghost" onClick={() => save(null, null, 'reset')}><RotateCcw size={13} /> 还原整段</button>}
-            </div>
-          </div>
+      {/* 第二行：拖两头的把手只保留中间一段 */}
+      {canTrim && (
+        <div ref={barRef} className="trim-bar" title="拖两头的把手设入点 / 出点">
+          <div className="trim-out" style={{ left: 0, width: pct(tin) }} />
+          <div className="trim-out" style={{ left: pct(tout), right: 0 }} />
+          <div className="trim-keep" style={{ left: pct(tin), width: `calc(${pct(tout)} - ${pct(tin)})` }} />
+          <span className="trim-now" style={{ left: pct(Math.min(clip.full, fullTime)) }} />
+          <button className="trim-handle in" style={{ left: pct(tin) }} onPointerDown={drag('in')} aria-label="拖动入点" title={`入点 ${tin.toFixed(2)}s`} />
+          <button className="trim-handle out" style={{ left: pct(tout) }} onPointerDown={drag('out')} aria-label="拖动出点" title={`出点 ${tout.toFixed(2)}s`} />
         </div>
       )}
       {error && <div className="error-box">{error}</div>}

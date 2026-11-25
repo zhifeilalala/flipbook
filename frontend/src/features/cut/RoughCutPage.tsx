@@ -210,7 +210,9 @@ export default function RoughCutPage() {
           <div className="small dim ellipsis">{project.data?.name}</div>
           <div style={{ fontSize: 20, fontWeight: 600 }}>粗剪预览</div>
         </div>
-        <span className="small dim">已选用 {picked} / {count} 个镜头 · 全片 {formatDuration(total)}</span>
+        <span className="small dim" title="时间线：点一块跳到那个镜头开始播，双击回到镜头里重新生成。空格播放 / 暂停，← → 上一段 / 下一段，I / O 设入点出点">
+          已选用 {picked} / {count} 个镜头 · 全片 {formatDuration(total)}
+        </span>
         <Dropdown value={sceneName} width={220} align="right">
           {(close) => (
             <>
@@ -312,7 +314,6 @@ export default function RoughCutPage() {
           </div>
         ))}
       </div>
-      <div className="tiny dim">点一块跳到那个镜头开始播，双击回到镜头里重新生成。空格播放 / 暂停，← → 上一段 / 下一段。</div>
     </main>
   );
 }

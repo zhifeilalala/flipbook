@@ -31,6 +31,7 @@ export function useServerEvents(): boolean {
     const pending = new Set<string>();
     let flush: number | undefined;
     let progressTimer: number | undefined;
+    const jobStatus = new Map<string, string>();
 
     // 进度事件很密，合并到 300ms 一次再刷新
     const invalidate = (k: string) => {
@@ -68,6 +69,10 @@ export function useServerEvents(): boolean {
         }
         // 进度事件每个任务每 3 秒一条，任务一多会让队列列表（带完整参数，十几万字节）一秒刷好几遍：进度只低频刷新
         if (e.type === 'job.progress') {
+          if (e.job_id && e.status && jobStatus.get(e.job_id) !== e.status) {
+            jobStatus.set(e.job_id, e.status);
+            invalidate('scenes');
+          }
           if (!progressTimer) progressTimer = window.setTimeout(() => { progressTimer = undefined; invalidate('jobs'); }, 3000);
           return;
         }
@@ -78,8 +83,9 @@ export function useServerEvents(): boolean {
           if (e.type === 'job.failed') platform.notify('生图失败', '有一张图没生成出来，可以在队列里重试');
           return;
         }
+        jobStatus.set(e.job_id ?? '', e.status ?? '');
         if (e.shot_id) invalidate(e.shot_id);
-        if (e.type === 'job.done' || e.type === 'shot.updated' || e.type === 'take.created') {
+        if (e.type === 'job.done' || e.type === 'job.failed' || e.type === 'job.canceled' || e.type === 'shot.updated' || e.type === 'take.created') {
           invalidate('scenes');
           invalidate('projects');
         }

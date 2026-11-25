@@ -22,6 +22,7 @@ from app.providers.base import (
     Capabilities, GenRequest, Health, JobStatus, ProviderError, RemoteFile, State,
 )
 from app.providers.comfy_aigate import extract_task_id, unwrap_body
+from app.net import net_client
 
 SITE = "https://studio.aigate.cc"
 API = f"{SITE}/api"
@@ -292,7 +293,7 @@ def _httpx():
 
 
 async def fetch_app(app_id: str, timeout: float = 20.0) -> dict[str, Any]:
-    async with _httpx().AsyncClient(timeout=timeout) as c:
+    async with net_client(timeout=timeout) as c:
         r = await c.get(f"{API}/comfyui/app/user/get", params={"appId": app_id})
     if r.status_code >= 400:
         raise ProviderError(f"读取工作流失败：HTTP {r.status_code}", retryable=r.status_code >= 500)
@@ -322,7 +323,7 @@ class AigateStudioProvider:
     def _client(self):
         if not self.token:
             raise ProviderError("这个模型还没选密钥", retryable=False)
-        return _httpx().AsyncClient(timeout=self.timeout, headers={"Authorization": f"Bearer {self.token}"})
+        return net_client(timeout=self.timeout, headers={"Authorization": f"Bearer {self.token}"})
 
     async def health(self) -> Health:
         if not self.token:

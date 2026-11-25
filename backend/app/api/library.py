@@ -364,11 +364,26 @@ async def _image_stats(s: AsyncSession, state: AppState, ids: list[str]) -> dict
     return out
 
 
-def _wanted(shot: Shot, scene: Scene, loc_name: str | None) -> list[tuple[str, str]]:
+async def _input_entities(s: AsyncSession, shot_ids: list[str]) -> dict[str, list[tuple[str, str]]]:
+    """镜头参考里直接放进来的设定（分镜没写、手动 / 批量加的，比如只在个别镜头出现的场景）：也算这个镜头用到的。"""
+    if not shot_ids:
+        return {}
+    out: dict[str, list[tuple[str, str]]] = {}
+    for sid, kind, name in (await s.execute(
+        select(ShotInput.shot_id, Entity.kind, Entity.name).join(Entity, Entity.id == ShotInput.entity_id)
+        .where(ShotInput.shot_id.in_(shot_ids), ShotInput.entity_id.is_not(None))
+        .order_by(ShotInput.order)
+    )).all():
+        out.setdefault(sid, []).append((kind, name))
+    return out
+
+
+def _wanted(shot: Shot, scene: Scene, loc_name: str | None, extra: list[tuple[str, str]] | None = None) -> list[tuple[str, str]]:
     want: list[tuple[str, str]] = [("character", n) for n in (shot.characters or []) if n]
     if loc_name:
         want.append(("location", loc_name))
     want += [("prop", n) for n in (shot.props or []) if n]
+    want += extra or []
     seen, out = set(), []
     for w in want:
         if w not in seen:
@@ -386,7 +401,7 @@ async def shot_needs(shot_id: str, s: AsyncSession = Depends(get_session), state
     scene = await s.get(Scene, shot.scene_id)
     loc = await s.get(Entity, scene.location_entity_id) if scene and scene.location_entity_id else None
     by_name = await _entities_by_name(s, scene.project_id)
-    want = _wanted(shot, scene, loc.name if loc else None)
+    want = _wanted(shot, scene, loc.name if loc else None, (await _input_entities(s, [shot_id])).get(shot_id))
     ents = [by_name.get(w) or (loc if w == ("location", loc.name if loc else None) else None) for w in want]
     stats = await _image_stats(s, state, [e.id for e in ents if e])
     in_refs = {row for (row,) in (await s.execute(
@@ -424,8 +439,9 @@ async def library_needs(project_id: str, s: AsyncSession = Depends(get_session),
             loc_names[e.id] = e.name
             by_name.setdefault(("location", e.name), e)
     table: dict[tuple[str, str], NeedsRow] = {}
+    extra = await _input_entities(s, [sh.id for sh, _ in rows])
     for shot, scene in rows:
-        for kind, name in _wanted(shot, scene, loc_names.get(scene.location_entity_id or "")):
+        for kind, name in _wanted(shot, scene, loc_names.get(scene.location_entity_id or ""), extra.get(shot.id)):
             row = table.setdefault((kind, name), NeedsRow(kind=kind, name=name))
             row.shots.append({"id": shot.id, "code": f"{scene.code}/{shot.code}"})
     stats = await _image_stats(s, state, [e.id for k, e in by_name.items() if k in table])

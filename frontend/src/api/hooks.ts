@@ -127,6 +127,7 @@ export function useJobAction() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.jobs });
       qc.invalidateQueries({ queryKey: ['takes'] });
+      qc.invalidateQueries({ queryKey: ['scenes'] });   // 镜头列表里的状态点（失败 / 排队中 / 生成中）
     },
   });
 }

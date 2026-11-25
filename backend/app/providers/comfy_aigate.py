@@ -23,6 +23,7 @@ from app.providers.base import (
     State,
 )
 from app.providers.workflow import WorkflowSpec, check_slots, fill_template, request_values
+from app.net import net_client
 
 API = "/api/openapi/comfyui"
 STATUS_MAP = {0: State.queued, 1: State.running, 2: State.done, 3: State.canceled, 4: State.failed, 5: State.failed}
@@ -55,7 +56,7 @@ class ComfyAigateProvider:
         return {"Authorization": f"Bearer {self.token}"}
 
     def _client(self, base: str | None = None):
-        return _httpx().AsyncClient(base_url=base or self.base_url, timeout=self.timeout, headers=self._headers)
+        return net_client(base_url=base or self.base_url, timeout=self.timeout, headers=self._headers)
 
     async def _instance(self, c) -> dict[str, Any]:
         r = await c.get(f"{API}/comfyuiInstance/list", params={"appId": self.app_id})

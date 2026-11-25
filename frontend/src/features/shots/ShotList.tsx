@@ -15,7 +15,7 @@ function sceneTitle(sc: Scene): string {
 }
 
 export function statusDot(status: string): string {
-  return status === 'selected' ? 'ok' : status === 'generating' ? 'run' : status === 'review' ? 'review' : status === 'failed' ? 'err' : '';
+  return status === 'selected' ? 'ok' : status === 'generating' ? 'run' : status === 'queued' ? 'queue' : status === 'review' ? 'review' : status === 'failed' ? 'err' : '';
 }
 
 export default function ShotList({ project, scenes, currentId, onPick }: {

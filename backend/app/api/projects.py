@@ -234,7 +234,7 @@ async def list_scenes(project_id: str, s: AsyncSession = Depends(get_session), s
         select(Take.shot_id, func.count()).join(Shot, Shot.id == Take.shot_id)
         .where(Shot.scene_id.in_(scene_ids)).group_by(Take.shot_id)
     )).all()) if scenes else {}
-    # 镜头标着「生成中」但已经没有排队 / 运行的 Take、最近一条还是失败的 → 对外显示为「失败」
+    # 镜头标着「生成中」时按 Take 的实际情况显示：有在跑 → 生成中；只有排队 → 排队中；都结束了且最近一条失败 → 失败
     gen_ids = [sh.id for sh, _ in rows if sh.status == "generating"]
     takes_by_shot: dict[str, list[str]] = {}
     if gen_ids:
@@ -249,8 +249,13 @@ async def list_scenes(project_id: str, s: AsyncSession = Depends(get_session), s
     for sh, a in rows:
         item = ShotOut.model_validate(sh)
         sts = takes_by_shot.get(sh.id)
-        if sts and not any(x in ("queued", "running") for x in sts) and sts[-1] == "failed":
-            item.status = "failed"
+        if sts:
+            if "running" in sts:
+                item.status = "generating"
+            elif "queued" in sts:
+                item.status = "queued"          # 只有排队、还没开始跑
+            elif sts[-1] == "failed":
+                item.status = "failed"
         if a is not None:
             item.selected_url = state.storage.url(a.storage_key)
             item.selected_kind = a.kind

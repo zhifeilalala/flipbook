@@ -8,6 +8,7 @@ from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
 from app.providers.base import ProviderError, RemoteFile
+from app.net import net_client
 
 
 async def download(remote: RemoteFile, tmp_dir: Path) -> Path:
@@ -26,7 +27,7 @@ async def download(remote: RemoteFile, tmp_dir: Path) -> Path:
     import httpx
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=300.0), follow_redirects=True) as c:
+        async with net_client(timeout=httpx.Timeout(30.0, read=300.0), follow_redirects=True) as c:
             async with c.stream("GET", remote.url, headers=remote.headers) as r:
                 if r.status_code >= 400:
                     raise ProviderError(f"下载结果失败：HTTP {r.status_code}", retryable=r.status_code >= 500)

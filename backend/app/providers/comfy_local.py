@@ -22,6 +22,7 @@ from app.providers.base import (
     State,
 )
 from app.providers.workflow import WorkflowSpec, apply_to_graph, request_values
+from app.net import net_client
 
 
 def _httpx():
@@ -44,7 +45,7 @@ class ComfyLocalProvider:
         return self.spec.capabilities()
 
     def _client(self):
-        return _httpx().AsyncClient(base_url=self.base_url, timeout=self.timeout)
+        return net_client(base_url=self.base_url, timeout=self.timeout)
 
     async def health(self) -> Health:
         try:

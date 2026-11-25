@@ -21,6 +21,7 @@ from typing import Any
 
 import httpx
 
+from app.net import net_client
 from app.providers.base import (
     Capabilities, GenRequest, Health, JobStatus, ProviderError, RemoteFile, State,
 )
@@ -143,7 +144,7 @@ class BailianImageProvider:
     async def health(self) -> Health:
         """用 OpenAI 兼容的模型列表接口验一下 Key，不生成、不花钱。"""
         try:
-            async with httpx.AsyncClient(timeout=10) as c:
+            async with net_client(timeout=10) as c:
                 r = await c.get(f"{self.base}/compatible-mode/v1/models", headers=self._headers())
         except httpx.HTTPError as e:
             return Health(ok=False, message=f"连不上百炼：{e}")
@@ -179,7 +180,7 @@ class BailianImageProvider:
             raise ProviderError("提示词为空", retryable=False)
         body = self._body(req)
         if self.info["async"]:
-            async with httpx.AsyncClient(timeout=60) as c:
+            async with net_client(timeout=60) as c:
                 r = await c.post(self.base + ASYNC_PATH, json=body, headers=self._headers(async_=True))
             if r.status_code >= 400:
                 raise _error(r)
@@ -188,7 +189,7 @@ class BailianImageProvider:
                 raise ProviderError("百炼没有返回任务 ID", retryable=True, detail=r.json())
             return tid
         # 只有同步接口的模型：在这里等结果（一般几秒），结果先放内存，status / fetch 再取
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=600)) as c:
+        async with net_client(timeout=httpx.Timeout(30, read=600)) as c:
             r = await c.post(self.base + SYNC_PATH, json=body, headers=self._headers())
         if r.status_code >= 400:
             raise _error(r)
@@ -202,7 +203,7 @@ class BailianImageProvider:
     # ---------- 查询 / 取结果 ----------
 
     async def _task(self, task_id: str) -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=30) as c:
+        async with net_client(timeout=30) as c:
             r = await c.get(f"{self.base}/api/v1/tasks/{task_id}", headers=self._headers())
         if r.status_code >= 400:
             raise _error(r)
@@ -239,7 +240,7 @@ class BailianImageProvider:
             self._sync_results.pop(external_id, None)
             return
         # 只有排队中的任务能取消；取消不了也无所谓，本地会标记取消
-        async with httpx.AsyncClient(timeout=15) as c:
+        async with net_client(timeout=15) as c:
             await c.post(f"{self.base}/api/v1/tasks/{external_id}/cancel", headers=self._headers())
 
 

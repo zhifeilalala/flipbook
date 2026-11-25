@@ -129,6 +129,7 @@ class Entity(TimestampMixin, Base):
     kind: Mapped[str] = mapped_column(String(16))  # character / location / style / prop
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
+    image_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)  # 设定图提示词（角色版 / 场景图 / 道具图）
     version: Mapped[int] = mapped_column(Integer, default=1)
 
 

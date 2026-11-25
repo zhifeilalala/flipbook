@@ -42,7 +42,7 @@ function useRefreshLibrary() {
 export function useSaveEntity() {
   const refresh = useRefreshLibrary();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id?: string; kind?: EntityKind; name?: string; description?: string; project_id?: string | null; move_scope?: boolean }) =>
+    mutationFn: ({ id, ...body }: { id?: string; kind?: EntityKind; name?: string; description?: string; image_prompt?: string; project_id?: string | null; move_scope?: boolean }) =>
       id ? api<Entity>(`/entities/${id}`, { method: 'PATCH', json: body }) : api<Entity>('/entities', { method: 'POST', json: body }),
     onSuccess: refresh,
   });

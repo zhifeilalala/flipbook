@@ -36,6 +36,7 @@ class EntityOut(BaseModel):
     kind: str
     name: str
     description: str
+    image_prompt: str | None = None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -48,12 +49,14 @@ class EntityIn(BaseModel):
     kind: str
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
+    image_prompt: str | None = None
     project_id: str | None = None
 
 
 class EntityPatch(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=200)
     description: str | None = None
+    image_prompt: str | None = None
     kind: str | None = None
     project_id: str | None = None
     move_scope: bool = False      # true 时才按 project_id 改范围（null = 提升为全局）
@@ -123,7 +126,8 @@ async def list_entities(project_id: str | None = None, kind: str | None = None, 
 async def create_entity(body: EntityIn, s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
     if body.kind not in KINDS:
         raise bad_request(f"类型只能是：{'、'.join(KINDS.values())}")
-    e = Entity(kind=body.kind, name=body.name.strip(), description=body.description, project_id=body.project_id)
+    e = Entity(kind=body.kind, name=body.name.strip(), description=body.description,
+               image_prompt=body.image_prompt or None, project_id=body.project_id)
     s.add(e)
     await s.commit()
     return (await _entity_out(s, state, [e]))[0]
@@ -147,6 +151,8 @@ async def update_entity(entity_id: str, body: EntityPatch, s: AsyncSession = Dep
         e.name = body.name.strip()
     if body.description is not None:
         e.description = body.description
+    if body.image_prompt is not None:
+        e.image_prompt = body.image_prompt or None
     if body.kind is not None:
         if body.kind not in KINDS:
             raise bad_request("类型不对")

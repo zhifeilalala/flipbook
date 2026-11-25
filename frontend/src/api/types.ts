@@ -239,6 +239,7 @@ export interface Entity {
   kind: EntityKind;
   name: string;
   description: string;
+  image_prompt?: string | null;
   version: number;
   created_at: string;
   updated_at: string;

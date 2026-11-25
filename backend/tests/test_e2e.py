@@ -175,6 +175,9 @@ def test_library_api(tmp_path, monkeypatch):
         img = c.post("/api/v1/assets", files={"file": ("博士正面.png", b"\x89PNG fake", "image/png")},
                      data={"project_id": p["id"]}).json()
         e = c.post("/api/v1/entities", json={"kind": "character", "name": "博士", "project_id": p["id"]}).json()
+        assert e["image_prompt"] is None
+        e = c.patch(f"/api/v1/entities/{e['id']}", json={"image_prompt": "角色设定图，三视图"}).json()
+        assert e["image_prompt"] == "角色设定图，三视图"
         e = c.put(f"/api/v1/entities/{e['id']}/images", json={"images": [{"asset_id": img["id"], "role": "front"}]}).json()
         assert e["version"] == 2 and e["images"][0]["role"] == "front" and e["cover_url"]
 
@@ -219,4 +222,35 @@ def test_project_trash_and_purge(tmp_path, monkeypatch):
         r = c.delete(f"/api/v1/projects/{p['id']}/purge").json()
         assert r["shots"] == 1 and r["entities"] == 1 and r["assets"] == 1 and r["files_removed"] >= 1
         assert c.get("/api/v1/projects/trash/list").json() == []
+    get_settings.cache_clear()
+
+
+def test_import_entity_prompts(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    monkeypatch.setenv("FLIPBOOK_CONFIG", str(write_config(tmp_path)))
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    doc = {"characters": [{"name": "博士", "description": "旧说明", "image_prompt": "角色版 v1"}],
+           "props": [{"name": "木桌"}],
+           "scenes": [{"code": "1-1", "shots": [{"code": "S01", "description": "x", "characters": ["博士"], "props": ["木桌"]}]}]}
+    with TestClient(app) as c:
+        res = c.post("/api/v1/projects/import", json=json.dumps(doc)).json()
+        pid = res["project_id"]
+        ents = {e["name"]: e for e in c.get(f"/api/v1/entities?project_id={pid}&scope=project").json()}
+        assert ents["博士"]["image_prompt"] == "角色版 v1" and ents["博士"]["description"] == "旧说明"
+        assert ents["木桌"]["image_prompt"] is None
+
+        # 再导入：设定列表里写了的说明和设定图提示词会更新，没写的不动
+        doc["characters"][0].update(description="1976 年美国加州", image_prompt="角色版 v2")
+        c.post(f"/api/v1/projects/{pid}/import", content=json.dumps(doc))
+        ents = {e["name"]: e for e in c.get(f"/api/v1/entities?project_id={pid}&scope=project").json()}
+        assert ents["博士"]["image_prompt"] == "角色版 v2" and ents["博士"]["description"] == "1976 年美国加州"
     get_settings.cache_clear()

@@ -75,6 +75,7 @@ class SceneIn(_M):
 class EntityIn(_M):
     name: str = Field(min_length=1)
     description: str = ""
+    image_prompt: str | None = None          # 设定图提示词：角色版 / 场景图 / 道具图
 
 
 class ProjectIn(_M):
@@ -204,29 +205,37 @@ async def apply_shotlist(session, storage, doc: Shotlist, *, project_id: str | N
     if doc.project.style:
         project.style_lock = {**(project.style_lock or {}), "text": doc.project.style}
 
-    async def entity(kind: str, name: str, description: str = "") -> Entity:
+    async def entity(kind: str, name: str, description: str = "", image_prompt: str | None = None,
+                     *, overwrite: bool = False) -> Entity:
+        """找或建设定。overwrite=True（设定列表里明确写了）时，本项目的设定会被新的说明 / 设定图提示词覆盖；
+        否则只在原来为空时补上，不动用户已经改过的内容。"""
         e = (await session.execute(
             select(Entity).where(Entity.kind == kind, Entity.name == name,
                                  or_(Entity.project_id == project.id, Entity.project_id.is_(None)))
             .order_by(Entity.project_id.is_(None))      # 优先本项目的，其次全局的
         )).scalars().first()
         if e is None:
-            e = Entity(project_id=project.id, kind=kind, name=name, description=description)
+            e = Entity(project_id=project.id, kind=kind, name=name, description=description,
+                       image_prompt=image_prompt or None)
             session.add(e)
             await session.flush()
             stats["entities_created"] += 1
-        elif description and not e.description:
-            e.description = description
+        else:
+            force = overwrite and e.project_id == project.id
+            if description and (force or not e.description):
+                e.description = description
+            if image_prompt and (force or not e.image_prompt):
+                e.image_prompt = image_prompt
         return e
 
     for c in doc.characters:
-        await entity("character", c.name, c.description)
+        await entity("character", c.name, c.description, c.image_prompt, overwrite=True)
     locations = {loc.name: loc.description for loc in doc.locations}
-    for name, desc in locations.items():
-        await entity("location", name, desc)
+    for loc in doc.locations:
+        await entity("location", loc.name, loc.description, loc.image_prompt, overwrite=True)
     props = {p.name: p.description for p in doc.props}
-    for name, desc in props.items():
-        await entity("prop", name, desc)
+    for p in doc.props:
+        await entity("prop", p.name, p.description, p.image_prompt, overwrite=True)
 
     scene_count = (await session.execute(
         select(func.count()).select_from(Scene).where(Scene.project_id == project.id))).scalar() or 0

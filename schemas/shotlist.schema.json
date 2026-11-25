@@ -29,6 +29,18 @@
           "default": "",
           "title": "Description",
           "type": "string"
+        },
+        "image_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image Prompt"
         }
       },
       "required": [

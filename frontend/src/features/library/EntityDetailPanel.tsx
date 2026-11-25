@@ -1,4 +1,4 @@
-import { Globe2, Plus, Trash2, X } from 'lucide-react';
+import { Copy, Globe2, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -7,8 +7,11 @@ import type { Entity, EntityImage, EntityKind } from '../../api/types';
 import Dialog from '../../components/Dialog';
 import Dropdown, { Option } from '../../components/Dropdown';
 import MediaThumb from '../../components/MediaThumb';
+import { copyText } from '../home/shotlistPrompts';
 import LibraryPicker from './LibraryPicker';
 import { KIND_NAMES, ROLE_NAMES } from './names';
+
+const SHEET_LABEL: Record<EntityKind, string> = { character: '角色版', location: '场景图', prop: '道具图', style: '风格图' };
 
 /** 设定详情：名字、说明、一组图（每张标上正面 / 侧面…），第一张是封面。 */
 export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset }: {
@@ -23,6 +26,8 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
   const del = useDeleteEntity();
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
+  const [sheet, setSheet] = useState('');
+  const [copied, setCopied] = useState(false);
   const [picking, setPicking] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [drag, setDrag] = useState<string | null>(null);
@@ -33,8 +38,9 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
     if (e) {
       setName(e.name);
       setDesc(e.description);
+      setSheet(e.image_prompt ?? '');
     }
-  }, [e?.id, e?.name, e?.description]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [e?.id, e?.name, e?.description, e?.image_prompt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (q.isLoading) return <div className="dim small">加载中…</div>;
   if (!e) return <div className="error-box">{q.error?.message ?? '找不到这个设定'}</div>;
@@ -88,6 +94,18 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
 
       <textarea className="field" rows={3} value={desc} placeholder="说明（可选）：外形、性格、服装要点…" aria-label="说明"
         onChange={(ev) => setDesc(ev.target.value)} onBlur={() => desc !== e.description && patch({ description: desc })}
+        style={{ resize: 'vertical', lineHeight: 1.6 }} />
+
+      <div className="row">
+        <span className="label grow">{SHEET_LABEL[e.kind]}提示词</span>
+        <button className="btn ghost" style={{ height: 28, padding: '0 10px', fontSize: 13 }} disabled={!sheet.trim()}
+          onClick={() => copyText(sheet).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); })}>
+          <Copy size={13} /> {copied ? '已复制' : '复制'}
+        </button>
+      </div>
+      <textarea className="field" rows={4} value={sheet} aria-label="设定图提示词"
+        placeholder="拿去外部生图工具生成设定图，再用下面的「加图」放进来。导入分镜时 AI 会一起写好；也可以自己写。"
+        onChange={(ev) => setSheet(ev.target.value)} onBlur={() => sheet !== (e.image_prompt ?? '') && patch({ image_prompt: sheet })}
         style={{ resize: 'vertical', lineHeight: 1.6 }} />
 
       <div className="row">

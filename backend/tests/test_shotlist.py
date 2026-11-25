@@ -79,3 +79,16 @@ def test_prompt_only_patch_parses():
     doc = parse_shotlist({"scenes": [{"code": "1-1", "shots": [{"code": "S01", "prompt": "p", "image_prompt": "i"}]}]})
     sh = doc.scenes[0].shots[0]
     assert sh.description == "" and sh.image_prompt == "i" and "dialogue" not in sh.model_fields_set
+
+
+def test_entity_image_prompt_parses():
+    doc = parse_shotlist({
+        "characters": [{"name": "博士", "description": "1976 年美国加州", "image_prompt": "角色设定图……"}],
+        "locations": [{"name": "车库", "image_prompt": "空镜全景……"}],
+        "props": [{"name": "木桌"}],
+        "scenes": [{"shots": [{"description": "x"}]}],
+    })
+    assert doc.characters[0].image_prompt == "角色设定图……"
+    assert doc.locations[0].image_prompt == "空镜全景……" and doc.locations[0].description == ""
+    assert doc.props[0].image_prompt is None
+    assert "image_prompt" in json_schema()["$defs"]["EntityIn"]["properties"]

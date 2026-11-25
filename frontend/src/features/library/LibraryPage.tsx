@@ -13,9 +13,9 @@ import AssetDetailPanel from './AssetDetailPanel';
 import EntityDetailPanel from './EntityDetailPanel';
 import { KIND_NAMES } from './names';
 
-type Cat = { group: 'entity'; kind: EntityKind } | { group: 'asset'; kind: string } | { group: 'all' } | { group: 'unfiled' } | { group: 'generated' } | { group: 'needs' };
+type Cat = { group: 'entity'; kind: EntityKind } | { group: 'asset'; kind: string } | { group: 'all' } | { group: 'generated' } | { group: 'needs' };
 
-const CAT_TITLES: Record<string, string> = { all: '全部文件', unfiled: '未归类', generated: '生成的成片', needs: '待补清单' };
+const CAT_TITLES: Record<string, string> = { all: '全部文件', generated: '生成的成片', needs: '待补清单' };
 
 const ENTITY_KINDS: EntityKind[] = ['character', 'location', 'style', 'prop'];
 const FILE_KINDS = ['image', 'video', 'audio', 'doc'];
@@ -60,7 +60,7 @@ export default function LibraryPage() {
   const scope: LibraryScope = { projectId, scope: global ? 'global' : 'project' };
   const summary = useLibrarySummary(scope);
   const entities = useEntities(scope, cat.group === 'entity' ? cat.kind : undefined, q || undefined);
-  const assets = useAssets(scope, { kind: cat.group === 'asset' ? cat.kind : undefined, source: cat.group === 'generated' ? 'generated' : undefined, unfiled: cat.group === 'unfiled', q: q || undefined });
+  const assets = useAssets(scope, { kind: cat.group === 'asset' ? cat.kind : undefined, source: cat.group === 'generated' ? 'generated' : undefined, q: q || undefined });
   useEffect(() => { if (global && cat.group === 'needs') setCat({ group: 'entity', kind: 'character' }); }, [global, cat.group]);
   const saveEntity = useSaveEntity();
   const needs = useLibraryNeeds(global ? undefined : projectId);
@@ -156,7 +156,6 @@ export default function LibraryPage() {
         {ENTITY_KINDS.map((k) => <CatBtn key={k} c={{ group: 'entity', kind: k }} label={KIND_NAMES[k]} n={summary.data?.entities[k]} />)}
         <div className="label">文件</div>
         <CatBtn c={{ group: 'all' }} label="全部" n={summary.data?.all} />
-        <CatBtn c={{ group: 'unfiled' }} label="未归类" n={summary.data?.unfiled} />
         {FILE_KINDS.map((k) => <CatBtn key={k} c={{ group: 'asset', kind: k }} label={KIND_NAMES[k]} n={summary.data?.assets[k as 'image']} />)}
         <div className="label">智能分组</div>
         {!global && <CatBtn c={{ group: 'needs' }} label="待补清单" n={missingCount || undefined} />}
@@ -244,7 +243,6 @@ export default function LibraryPage() {
         {cat.group === 'entity' && entities.data?.length === 0 && (global || projectId) && (
           <Empty text={`还没有${KIND_NAMES[cat.kind]}。新建一个，把三视图、不同角度的图放进去，镜头里就能整组引用，提示词里 @名字。`} />
         )}
-        {cat.group === 'unfiled' && assets.data?.length === 0 && <Empty text="没有未归类的文件。上传的、截取的帧，没放进角色 / 场景等设定之前都在这里。" />}
         {(cat.group === 'asset' || cat.group === 'all' || cat.group === 'generated') && assets.data?.length === 0 && <Empty text="这里还是空的。上传文件，或者在镜头里生成。" />}
       </section>
 

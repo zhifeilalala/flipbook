@@ -75,7 +75,7 @@ export default function FrameDialog({ projectId, take, shot, scenes, at, onClose
       }
       for (const k of ['assets', 'library-summary', 'entities', 'asset-detail']) qc.invalidateQueries({ queryKey: [k] });
       qc.invalidateQueries({ queryKey: ['scenes', projectId] });
-      const filed = entityName ? `，归到「${entityName}」` : '，在素材库「未归类」里';
+      const filed = entityName ? `，归到「${entityName}」` : '，在素材库「图片」里';
       onDone(placed ? `已放进 ${placed.code} 的${useLabel}${filed}` : `已存进素材库${filed}`, placed, placed ? where : undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存失败');
@@ -130,7 +130,7 @@ export default function FrameDialog({ projectId, take, shot, scenes, at, onClose
         <label className="small" htmlFor="frame-entity">{target !== NONE ? '3' : '2'}. 素材库里归到</label>
         <div className="col" style={{ gap: 6 }}>
           <select id="frame-entity" className="field" value={entityId} onChange={(e) => setEntityId(e.target.value)}>
-            <option value={NONE}>未归类</option>
+            <option value={NONE}>不归到设定</option>
             {ENTITY_KINDS.map((k) => {
               const xs = entities.data?.filter((e) => e.kind === k) ?? [];
               return xs.length ? (

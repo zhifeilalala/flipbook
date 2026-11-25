@@ -98,6 +98,9 @@ class ShotOut(ORM):
     status: str
     selected_take_id: str | None
     selected_url: str | None = None      # 选定 Take 的视频地址，列表缩略和胶片条用
+    selected_kind: str | None = None     # video / image
+    selected_duration: float | None = None   # 选定成片的实际时长（秒），粗剪时间线用
+    selected_thumb: str | None = None    # 选定成片的缩略图
     take_count: int = 0
 
 

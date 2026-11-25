@@ -37,6 +37,9 @@ export interface Shot {
   status: string;
   selected_take_id: string | null;
   selected_url: string | null;
+  selected_kind?: string | null;
+  selected_duration?: number | null;   // 选定成片的实际时长（秒）
+  selected_thumb?: string | null;
   take_count: number;
 }
 

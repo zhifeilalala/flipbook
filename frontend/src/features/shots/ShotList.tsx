@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus, Search, Upload } from 'lucide-react';
+import { ArrowLeft, Play, Plus, Search, Upload } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { posterUrl } from '../../api/client';
@@ -76,6 +76,12 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
           )}
         </div>
       </div>
+      {project && (
+        <Link to={`/projects/${project.id}/cut`} className="btn ghost" style={{ height: 36, justifyContent: 'center', fontSize: 13, flex: 'none' }}
+          title="按镜头顺序把选用的成片连起来播">
+          <Play size={14} /> 预览全片
+        </Link>
+      )}
       <label className="row" style={{ height: 40, padding: '0 14px', borderRadius: 20, background: 'var(--in)', color: 'var(--dim)' }}>
         <Search size={16} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索镜头"

@@ -226,7 +226,7 @@ async def list_scenes(project_id: str, s: AsyncSession = Depends(get_session), s
     scenes = (await s.execute(select(Scene).where(Scene.project_id == project_id).order_by(Scene.order))).scalars().all()
     scene_ids = [sc.id for sc in scenes]
     rows = (await s.execute(
-        select(Shot, Asset.storage_key).outerjoin(Take, Take.id == Shot.selected_take_id)
+        select(Shot, Asset).outerjoin(Take, Take.id == Shot.selected_take_id)
         .outerjoin(Asset, Asset.id == Take.output_asset_id)
         .where(Shot.scene_id.in_(scene_ids)).order_by(Shot.order)
     )).all() if scenes else []
@@ -235,9 +235,13 @@ async def list_scenes(project_id: str, s: AsyncSession = Depends(get_session), s
         .where(Shot.scene_id.in_(scene_ids)).group_by(Take.shot_id)
     )).all()) if scenes else {}
     by_scene: dict[str, list[ShotOut]] = {}
-    for sh, key in rows:
+    for sh, a in rows:
         item = ShotOut.model_validate(sh)
-        item.selected_url = state.storage.url(key) if key else None
+        if a is not None:
+            item.selected_url = state.storage.url(a.storage_key)
+            item.selected_kind = a.kind
+            item.selected_duration = a.duration
+            item.selected_thumb = item.selected_url if a.kind == "image" else f"/api/v1/assets/{a.id}/thumb"
         item.take_count = counts.get(sh.id, 0)
         by_scene.setdefault(sh.scene_id, []).append(item)
     out = []

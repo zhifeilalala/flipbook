@@ -1,4 +1,4 @@
-import { Blocks, Check, Clapperboard, FolderOpen, Home, Moon, Plus, Settings2, Sun } from 'lucide-react';
+import { Blocks, Check, Clapperboard, Film, FolderOpen, Home, Moon, Plus, Settings2, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useProjects } from '../api/hooks';
@@ -9,7 +9,8 @@ export default function Rail({ connected, onSettings }: { connected: boolean; on
   const { theme, toggle } = useTheme();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const inProject = pathname.startsWith('/projects/');
+  const inCut = /^\/projects\/[^/]+\/cut$/.test(pathname);
+  const inProject = pathname.startsWith('/projects/') && !inCut;
   const current = useCurrentProject();
   const projects = useProjects();
   const currentProject = projects.data?.find((p) => p.id === current);
@@ -34,7 +35,7 @@ export default function Rail({ connected, onSettings }: { connected: boolean; on
   const open = (id: string) => {
     setCurrentProject(id);
     setMenu(false);
-    navigate(pathname === '/assets' ? `/assets?project=${id}` : `/projects/${id}`);
+    navigate(pathname === '/assets' ? `/assets?project=${id}` : inCut ? `/projects/${id}/cut` : `/projects/${id}`);
   };
 
   const shotsTitle = currentProject ? `分镜 · ${currentProject.name}${inProject ? '（点击切换项目）' : ''}` : '分镜：选择项目';
@@ -71,6 +72,13 @@ export default function Rail({ connected, onSettings }: { connected: boolean; on
           </div>
         )}
       </div>
+
+      {currentProject && (
+        <Link to={`/projects/${currentProject.id}/cut`} className={`rail-btn ${inCut ? 'active' : ''}`}
+          aria-label="粗剪预览" title={`粗剪预览 · ${currentProject.name}：把选用的成片连起来看`}>
+          <Film size={20} />
+        </Link>
+      )}
 
       <Link to={currentProject ? `/assets?project=${currentProject.id}` : '/assets'}
         className={`rail-btn ${pathname === '/assets' ? 'active' : ''}`} aria-label="素材库" title="素材库">

@@ -23,6 +23,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(app: FastAPI):
     state = await build_state(get_settings())
     app.state.fb = state
+    await _backfill_names(state)
     stop = asyncio.Event()
     worker_task = asyncio.create_task(state.worker.run(stop))
     try:
@@ -31,6 +32,20 @@ async def lifespan(app: FastAPI):
         stop.set()
         await worker_task
         await state.engine.dispose()
+
+
+async def _backfill_names(state) -> None:
+    """老数据里生成的成片都叫 T1.mp4，启动时改成 0-1-S01_T1.mp4 这样，导出不重名。"""
+    from app.domain.naming import backfill_generated_names
+
+    try:
+        async with state.sessionmaker() as s:
+            n = await backfill_generated_names(s)
+            await s.commit()
+        if n:
+            logging.getLogger("flipbook").info("已给 %d 个生成的成片改成带镜头号的名字", n)
+    except Exception:  # noqa: BLE001 —— 改名失败不影响启动
+        logging.getLogger("flipbook").exception("成片改名失败")
 
 
 app = FastAPI(title="Flipbook 工作台", version="0.1.0", lifespan=lifespan)

@@ -97,6 +97,7 @@ def test_api_smoke(tmp_path, monkeypatch):
             asyncio.run(asyncio.sleep(0.1))
         assert t["status"] == "done", t
         assert c.get(t["output"]["url"]).status_code == 200
+        assert t["output"]["name"] == "1-S01_T1.mp4"      # 带场号镜头号，导出不重名
         # 截帧预览：只返回图片，不进素材库
         before = len(c.get(f"/api/v1/assets?project_id={p['id']}").json())
         pv = c.get(f"/api/v1/takes/{t['id']}/frame", params={"time": 1.0})
@@ -323,3 +324,48 @@ def test_import_entity_prompts(tmp_path, monkeypatch):
         ents = {e["name"]: e for e in c.get(f"/api/v1/entities?project_id={pid}&scope=project").json()}
         assert ents["博士"]["image_prompt"] == "角色版 v2" and ents["博士"]["description"] == "1976 年美国加州"
     get_settings.cache_clear()
+
+
+def test_names_unique_and_backfill(tmp_path):
+    """同项目里重名加 _2；老的 T1.mp4 启动时改成带镜头号的名字，用户改过的不动。"""
+    from app.config import load_settings
+    from app.db.models import Asset, Project, Scene, Shot, Take
+    from app.domain.naming import backfill_generated_names, take_label, unique_name
+    from app.state import build_state
+
+    async def run():
+        state = await build_state(load_settings(write_config(tmp_path)))
+        async with state.sessionmaker() as s:
+            p = Project(name="命名")
+            s.add(p)
+            await s.flush()
+            scs = [Scene(project_id=p.id, code=c) for c in ("0-1", "0-2")]
+            s.add_all(scs)
+            await s.flush()
+            shots = [Shot(scene_id=sc.id, code="S01") for sc in scs]
+            s.add_all(shots)
+            await s.flush()
+            takes = [Take(shot_id=sh.id, number=1, provider="mock") for sh in shots] +                     [Take(shot_id=shots[0].id, number=2, provider="mock")]
+            s.add_all(takes)
+            await s.flush()
+
+            def asset(name):
+                a = Asset(project_id=p.id, hash=name, storage_key=f"blobs/{name}.mp4", kind="video", mime="video/mp4",
+                          source="generated", name=name)
+                s.add(a)
+                return a
+
+            olds = [asset("T1.mp4"), asset("T1.mp4"), asset("我的成片.mp4")]
+            await s.flush()
+            for t, a in zip(takes, olds):
+                t.output_asset_id = a.id
+            await s.flush()
+            assert await take_label(s, takes[0]) == "0-1-S01_T1"
+            assert await backfill_generated_names(s) == 2
+            assert [a.name for a in olds] == ["0-1-S01_T1.mp4", "0-2-S01_T1.mp4", "我的成片.mp4"]
+            assert await unique_name(s, p.id, "0-1-S01_T1.mp4") == "0-1-S01_T1_2.mp4"
+            assert await unique_name(s, p.id, "0-1-S01_T2.mp4") == "0-1-S01_T2.mp4"
+            assert await backfill_generated_names(s) == 0     # 再跑一次什么都不改
+        await state.engine.dispose()
+
+    asyncio.run(run())

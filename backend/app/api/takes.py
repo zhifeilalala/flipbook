@@ -166,13 +166,15 @@ async def capture_frame(take_id: str, body: FrameRequest, s: AsyncSession = Depe
     shot = await s.get(Shot, t.shot_id)
     scene = await s.get(Scene, shot.scene_id) if shot else None
 
+    from app.domain.naming import take_label, unique_name
+
     tag = "尾帧" if body.last else f"{max(0.0, body.time or 0.0):.2f}s"
-    code = f"{scene.code}-{shot.code}" if scene and scene.code else (shot.code if shot else "")
-    name = f"{code}_T{t.number}_{tag}.png".lstrip("_")
+    project_id = video.project_id or (scene.project_id if scene else None)
+    name = await unique_name(s, project_id, f"{await take_label(s, t)}_{tag}.png")
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / f"{uuid.uuid4().hex}.png"
         await _extract(state, video, body, out)
-        asset = await ingest_file(s, state.storage, out, project_id=video.project_id or (scene.project_id if scene else None),
+        asset = await ingest_file(s, state.storage, out, project_id=project_id,
                                   source="frame", name=name, move=True)
     has = (await s.execute(select(Lineage.id).where(Lineage.child_asset_id == asset.id,
                                                     Lineage.parent_asset_id == video.id))).first()

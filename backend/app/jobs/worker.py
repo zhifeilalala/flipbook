@@ -17,6 +17,7 @@ from app.config import Settings
 from app.db.models import Job, Lineage, Shot, Take
 from app.domain.assets import ingest_file
 from app.domain.generation import GenerationError, build_request
+from app.domain.naming import take_label, unique_name
 from app.jobs.download import download
 from app.jobs.events import EventBus
 from app.providers.base import ProviderError, State
@@ -174,7 +175,7 @@ class Worker:
         assets = []
         for f in files:
             local: Path = await download(f, self.tmp_dir)
-            name = f"{_take_label(take)}{Path(f.filename).suffix}"
+            name = await unique_name(s, project_id, f"{await take_label(s, take)}{Path(f.filename).suffix}")
             assets.append(await ingest_file(s, self.storage, local, project_id=project_id,
                                             source="generated", name=name, move=True, reuse=False))
         output = _pick_output(assets, take.step_kind if take else "video")
@@ -218,10 +219,6 @@ class Worker:
         self.bus.publish(etype, job_id=job.id, status=job.status, progress=job.progress,
                          take_id=take.id if take else None, shot_id=take.shot_id if take else None,
                          error=job.error)
-
-
-def _take_label(take: Take | None) -> str:
-    return f"T{take.number}" if take else "output"
 
 
 def _pick_output(assets, step_kind: str):

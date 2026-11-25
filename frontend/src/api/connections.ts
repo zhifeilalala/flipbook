@@ -104,7 +104,7 @@ export async function uploadAsset(file: File, projectId?: string | null): Promis
 // ---- 截帧 ----
 
 /** 把成片里的一帧截成图片，后端直接存进本项目素材库 */
-export const captureFrame = (takeId: string, at: { time?: number; last?: boolean }) =>
+export const captureFrame = (takeId: string, at: { time?: number; last?: boolean; entity_id?: string }) =>
   api<Asset>(`/takes/${takeId}/frame`, { method: 'POST', json: at });
 
 /** 把一张图放到某个镜头的首帧 / 尾帧 / 参考里（读出现有素材，改一处再整体写回） */

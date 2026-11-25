@@ -50,6 +50,7 @@ class SceneCreate(BaseModel):
 
 class ShotCreate(BaseModel):
     scene_id: str | None = None   # 不填就放进项目的第一场（没有就自动建一场）
+    after_id: str | None = None   # 插在这个镜头后面（同一场），编号接着它叫 S01-2 这样
     code: str = ""
     description: str = ""
     camera: str = ""

@@ -1,4 +1,4 @@
-import { Globe2, ImageOff, Plus, Search, Sparkles, Upload } from 'lucide-react';
+import { Camera, Globe2, ImageOff, Plus, Search, Sparkles, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { uploadAsset } from '../../api/connections';
@@ -13,7 +13,9 @@ import AssetDetailPanel from './AssetDetailPanel';
 import EntityDetailPanel from './EntityDetailPanel';
 import { KIND_NAMES } from './names';
 
-type Cat = { group: 'entity'; kind: EntityKind } | { group: 'asset'; kind: string } | { group: 'generated' } | { group: 'needs' };
+type Cat = { group: 'entity'; kind: EntityKind } | { group: 'asset'; kind: string } | { group: 'all' } | { group: 'unfiled' } | { group: 'generated' } | { group: 'needs' };
+
+const CAT_TITLES: Record<string, string> = { all: '全部文件', unfiled: '未归类', generated: '生成的成片', needs: '待补清单' };
 
 const ENTITY_KINDS: EntityKind[] = ['character', 'location', 'style', 'prop'];
 const FILE_KINDS = ['image', 'video', 'audio', 'doc'];
@@ -58,7 +60,7 @@ export default function LibraryPage() {
   const scope: LibraryScope = { projectId, scope: global ? 'global' : 'project' };
   const summary = useLibrarySummary(scope);
   const entities = useEntities(scope, cat.group === 'entity' ? cat.kind : undefined, q || undefined);
-  const assets = useAssets(scope, { kind: cat.group === 'asset' ? cat.kind : undefined, source: cat.group === 'generated' ? 'generated' : undefined, q: q || undefined });
+  const assets = useAssets(scope, { kind: cat.group === 'asset' ? cat.kind : undefined, source: cat.group === 'generated' ? 'generated' : undefined, unfiled: cat.group === 'unfiled', q: q || undefined });
   useEffect(() => { if (global && cat.group === 'needs') setCat({ group: 'entity', kind: 'character' }); }, [global, cat.group]);
   const saveEntity = useSaveEntity();
   const needs = useLibraryNeeds(global ? undefined : projectId);
@@ -153,6 +155,8 @@ export default function LibraryPage() {
         <div className="label">设定</div>
         {ENTITY_KINDS.map((k) => <CatBtn key={k} c={{ group: 'entity', kind: k }} label={KIND_NAMES[k]} n={summary.data?.entities[k]} />)}
         <div className="label">文件</div>
+        <CatBtn c={{ group: 'all' }} label="全部" n={summary.data?.all} />
+        <CatBtn c={{ group: 'unfiled' }} label="未归类" n={summary.data?.unfiled} />
         {FILE_KINDS.map((k) => <CatBtn key={k} c={{ group: 'asset', kind: k }} label={KIND_NAMES[k]} n={summary.data?.assets[k as 'image']} />)}
         <div className="label">智能分组</div>
         {!global && <CatBtn c={{ group: 'needs' }} label="待补清单" n={missingCount || undefined} />}
@@ -162,7 +166,7 @@ export default function LibraryPage() {
       <section className="col lib-main">
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
           <h1 style={{ fontSize: 22, fontWeight: 600, margin: 0, marginRight: 'auto' }}>
-            {cat.group === 'generated' ? '生成的成片' : cat.group === 'needs' ? '待补清单' : KIND_NAMES[cat.kind]}
+            {'kind' in cat ? KIND_NAMES[cat.kind] : CAT_TITLES[cat.group]}
             {global && <span className="chip" style={{ marginLeft: 10, verticalAlign: 'middle' }}><Globe2 size={12} /> 全局</span>}
           </h1>
           <label className="row" style={{ width: 220, height: 40, padding: '0 12px', borderRadius: 20, background: 'var(--sf)', color: 'var(--dim)' }}>
@@ -229,6 +233,7 @@ export default function LibraryPage() {
                 <button key={a.id} className={`lib-card ${selected?.id === a.id ? 'on' : ''}`} onClick={() => setSelected({ type: 'asset', id: a.id })}>
                   <div style={{ position: 'relative' }}>
                     <MediaThumb kind={a.kind} url={a.thumb_url} alt={a.name} ratio={a.kind === 'video' ? '16 / 10' : '1'} rounded={12} />
+                    {a.source === 'frame' && <span className="over-chip" style={{ position: "absolute", left: 6, top: 6, display: "inline-flex", alignItems: "center", gap: 4 }}><Camera size={10} /> 截帧</span>}
                     {a.source === 'generated' && <span className="over-chip" style={{ position: "absolute", left: 6, top: 6, display: "inline-flex", alignItems: "center", gap: 4 }}><Sparkles size={10} /> 生成</span>}
                   </div>
                   <div className="small ellipsis">{a.name}</div>
@@ -239,7 +244,8 @@ export default function LibraryPage() {
         {cat.group === 'entity' && entities.data?.length === 0 && (global || projectId) && (
           <Empty text={`还没有${KIND_NAMES[cat.kind]}。新建一个，把三视图、不同角度的图放进去，镜头里就能整组引用，提示词里 @名字。`} />
         )}
-        {(cat.group === 'asset' || cat.group === 'generated') && assets.data?.length === 0 && <Empty text="这里还是空的。上传文件，或者在镜头里生成。" />}
+        {cat.group === 'unfiled' && assets.data?.length === 0 && <Empty text="没有未归类的文件。上传的、截取的帧，没放进角色 / 场景等设定之前都在这里。" />}
+        {(cat.group === 'asset' || cat.group === 'all' || cat.group === 'generated') && assets.data?.length === 0 && <Empty text="这里还是空的。上传文件，或者在镜头里生成。" />}
       </section>
 
       {selected && (

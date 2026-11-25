@@ -1,6 +1,6 @@
 import { Camera, Check, ChevronLeft, ChevronRight, Film, RefreshCw, RotateCcw, SkipForward, Trash2, X } from 'lucide-react';
 import { mediaUrl } from '../../api/client';
-import type { Asset, Provider, Take } from '../../api/types';
+import type { Provider, Take } from '../../api/types';
 import { waited } from '../../lib/format';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
@@ -24,7 +24,7 @@ function useProgressText(t: Take | undefined): string {
 /** 不知道帧率时按 24 帧走一步 */
 const FRAME = 1 / 24;
 
-export function Player({ take, shotCode, providerName, currentProvider, onSelect, onRerun, onJob, busy, onCapture, capturing }: {
+export function Player({ take, shotCode, providerName, currentProvider, onSelect, onRerun, onJob, busy, onCapture }: {
   take: Take | undefined;
   shotCode: string;
   providerName: (id: string) => string;
@@ -33,9 +33,8 @@ export function Player({ take, shotCode, providerName, currentProvider, onSelect
   onRerun: (take: Take, provider?: string) => void;
   onJob: (take: Take, action: 'cancel' | 'retry') => void;
   busy: boolean;
-  /** 截帧：time 是当前播放位置；last 取最后一帧 */
+  /** 截帧：time 是当前播放位置；last 取最后一帧。弹窗里再决定存不存 */
   onCapture?: (take: Take, at: { time?: number; last?: boolean }) => void;
-  capturing?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const isVideo = take?.status === 'done' && take.output?.kind === 'video';
@@ -118,11 +117,11 @@ export function Player({ take, shotCode, providerName, currentProvider, onSelect
           {isVideo && onCapture && (
             <div className="row frame-tools" role="group" aria-label="截帧">
               <button className="icon-btn" onClick={() => step(-1)} aria-label="上一帧" title="上一帧（,）"><ChevronLeft size={16} /></button>
-              <button className="btn sm" onClick={grab} disabled={capturing} title="截取播放器当前停住的这一帧，存进素材库（S）">
-                <Camera size={14} /> {capturing ? '截取中…' : '截取当前帧'}
+              <button className="btn sm" onClick={grab} title="截取播放器当前停住的这一帧（S）">
+                <Camera size={14} /> 截取当前帧
               </button>
               <button className="icon-btn" onClick={() => step(1)} aria-label="下一帧" title="下一帧（.）"><ChevronRight size={16} /></button>
-              <button className="btn sm ghost" onClick={() => take && onCapture(take, { last: true })} disabled={capturing}
+              <button className="btn sm ghost" onClick={() => take && onCapture(take, { last: true })}
                 title="截最后一帧，最常用来接下一个镜头">
                 <SkipForward size={14} /> 截尾帧
               </button>
@@ -208,47 +207,3 @@ function TakeCard({ t, viewing, onClick, onDelete, provider }: { t: Take; viewin
   );
 }
 
-/** 截下来的帧（已经在素材库里）：一键放到首帧 / 尾帧 / 参考，或下一个镜头的首帧 */
-export function FrameTray({ frames, nextShotCode, busy, note, onUse, onDismiss, onClear }: {
-  frames: Asset[];
-  nextShotCode: string | undefined;
-  busy: boolean;
-  note: string;
-  onUse: (a: Asset, where: 'first' | 'last' | 'ref' | 'next') => void;
-  onDismiss: (a: Asset) => void;
-  onClear: () => void;
-}) {
-  if (frames.length === 0) return null;
-  return (
-    <div className="takes-box col" style={{ gap: 10 }}>
-      <div className="row small" style={{ gap: 12 }}>
-        <span className="dim grow">截取的帧 · {frames.length}　已存进本项目素材库，点下面的按钮直接用上</span>
-        {note && <span className="small" style={{ color: 'var(--ok, #81c995)' }}>{note}</span>}
-        <button className="dim" onClick={onClear} style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>收起</button>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))', gap: 10 }}>
-        {frames.map((a) => (
-          <div key={a.id} className="col frame-card" style={{ gap: 6, padding: 4, borderRadius: 16, background: 'var(--sf)' }}>
-            <div className="media-empty" style={{ position: 'relative', width: '100%', aspectRatio: '16 / 9', borderRadius: 12, overflow: 'hidden' }}>
-              <img src={mediaUrl(a.url)} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-              <button className="take-del" aria-label={`从这里移走 ${a.name}`} title="从这里移走（素材库里还在）" onClick={() => onDismiss(a)}>
-                <X size={13} />
-              </button>
-            </div>
-            <div className="tiny dim ellipsis" style={{ padding: '0 4px' }} title={a.name}>{a.name}</div>
-            <div className="row" style={{ gap: 4, flexWrap: 'wrap', padding: '0 2px 2px' }}>
-              <button className="btn sm ghost frame-use" disabled={busy} onClick={() => onUse(a, 'first')} title="放到这个镜头的首帧">首帧</button>
-              <button className="btn sm ghost frame-use" disabled={busy} onClick={() => onUse(a, 'last')} title="放到这个镜头的尾帧">尾帧</button>
-              <button className="btn sm ghost frame-use" disabled={busy} onClick={() => onUse(a, 'ref')} title="加进这个镜头的参考图">参考</button>
-              {nextShotCode && (
-                <button className="btn sm ghost frame-use" disabled={busy} onClick={() => onUse(a, 'next')} title={`放到下一个镜头 ${nextShotCode} 的首帧，接着生成`}>
-                  → {nextShotCode} 首帧
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}

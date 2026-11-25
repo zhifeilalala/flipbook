@@ -323,8 +323,11 @@ async def library_summary(project_id: str | None = None, scope: str = "project",
     raw = dict((await s.execute(base.group_by(Asset.kind))).all())
     generated = (await s.execute(select(func.count()).select_from(Asset)
                                  .where(scoped(Asset.project_id), Asset.deleted_at.is_(None), Asset.source == "generated"))).scalar()
+    unfiled = (await s.execute(select(func.count()).select_from(Asset).where(
+        scoped(Asset.project_id), Asset.deleted_at.is_(None), Asset.source != "generated",
+        Asset.id.not_in(select(EntityAsset.asset_id))))).scalar()
     return {"entities": {k: ent.get(k, 0) for k in KINDS}, "assets": {k: raw.get(k, 0) for k in ("image", "video", "audio", "doc")},
-            "generated": generated, "kinds": KINDS, "roles": ROLES}
+            "all": sum(raw.values()), "unfiled": unfiled, "generated": generated, "kinds": KINDS, "roles": ROLES}
 
 
 # ---------------- 镜头需要的素材 / 待补清单 ----------------

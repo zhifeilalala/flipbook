@@ -284,6 +284,8 @@ export interface LibrarySummary {
   entities: Record<EntityKind, number>;
   assets: Record<'image' | 'video' | 'audio' | 'doc', number>;
   generated: number;
+  all: number;        // 全部文件
+  unfiled: number;    // 没放进任何设定的文件（不含生成的成片）
   kinds: Record<EntityKind, string>;
   roles: Record<string, string>;
 }

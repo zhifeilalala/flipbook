@@ -265,6 +265,28 @@ async def create_shot(project_id: str, body: ShotCreate, s: AsyncSession = Depen
         raise not_found("项目")
     data = body.model_dump()
     scene_id = data.pop("scene_id")
+    after_id = data.pop("after_id")
+    after = await s.get(Shot, after_id) if after_id else None
+    if after_id and after is None:
+        raise bad_request("找不到要接在后面的镜头")
+    if after is not None:
+        scene = await s.get(Scene, after.scene_id)
+        if scene is None or scene.project_id != project_id:
+            raise bad_request("after_id 不属于这个项目")
+        later = (await s.execute(select(Shot).where(Shot.scene_id == scene.id, Shot.order > after.order))).scalars().all()
+        for x in later:
+            x.order += 1
+        if not data["code"]:
+            used = set((await s.execute(select(Shot.code).where(Shot.scene_id == scene.id))).scalars().all())
+            base = after.code.rsplit("-", 1)[0] if after.code.rsplit("-", 1)[-1].isdigit() and "-" in after.code else after.code
+            n = 2
+            while f"{base}-{n}" in used:
+                n += 1
+            data["code"] = f"{base}-{n}"
+        shot = Shot(scene_id=scene.id, order=after.order + 1, **data)
+        s.add(shot)
+        await s.commit()
+        return shot
     if scene_id:
         scene = await s.get(Scene, scene_id)
         if scene is None or scene.project_id != project_id:

@@ -112,6 +112,43 @@ async def rerun(take_id: str, provider: str | None = None, s: AsyncSession = Dep
 class FrameRequest(BaseModel):
     time: float | None = None     # 秒；不传就是第一帧
     last: bool = False            # 取最后一帧（接下一段最常用）
+    entity_id: str | None = None  # 顺便放进这个设定（角色 / 场景 / 道具…）；不传就是「未归类」
+
+
+async def _take_video(s: AsyncSession, take_id: str) -> tuple[Take, Asset]:
+    t = await s.get(Take, take_id)
+    if t is None:
+        raise not_found("Take")
+    video = await s.get(Asset, t.output_asset_id) if t.output_asset_id else None
+    if video is None or video.kind != "video":
+        raise bad_request("这条 Take 还没有生成好的视频")
+    return t, video
+
+
+async def _extract(state: AppState, video: Asset, body: FrameRequest, out):
+    from app.media.frames import FrameError, extract_frame
+
+    try:
+        await extract_frame(state.storage.local_path(video.storage_key), out, time=body.time, last=body.last)
+    except FrameError as e:
+        raise bad_request(str(e), "frame_failed") from e
+
+
+@router.get("/takes/{take_id}/frame", include_in_schema=False)
+async def preview_frame(take_id: str, time: float | None = None, last: bool = False,
+                        s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
+    """只看不存：弹窗里先给用户看截到的画面，选了用途再存。"""
+    import tempfile
+    from pathlib import Path
+
+    from fastapi.responses import Response
+
+    _, video = await _take_video(s, take_id)
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / "frame.png"
+        await _extract(state, video, FrameRequest(time=time, last=last), out)
+        data = out.read_bytes()
+    return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/takes/{take_id}/frame", response_model=AssetOut, status_code=201)
@@ -124,14 +161,8 @@ async def capture_frame(take_id: str, body: FrameRequest, s: AsyncSession = Depe
 
     from app.db.models import Lineage
     from app.domain.assets import ingest_file
-    from app.media.frames import FrameError, extract_frame
 
-    t = await s.get(Take, take_id)
-    if t is None:
-        raise not_found("Take")
-    video = await s.get(Asset, t.output_asset_id) if t.output_asset_id else None
-    if video is None or video.kind != "video":
-        raise bad_request("这条 Take 还没有生成好的视频")
+    t, video = await _take_video(s, take_id)
     shot = await s.get(Shot, t.shot_id)
     scene = await s.get(Scene, shot.scene_id) if shot else None
 
@@ -140,16 +171,25 @@ async def capture_frame(take_id: str, body: FrameRequest, s: AsyncSession = Depe
     name = f"{code}_T{t.number}_{tag}.png".lstrip("_")
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / f"{uuid.uuid4().hex}.png"
-        try:
-            await extract_frame(state.storage.local_path(video.storage_key), out, time=body.time, last=body.last)
-        except FrameError as e:
-            raise bad_request(str(e), "frame_failed") from e
+        await _extract(state, video, body, out)
         asset = await ingest_file(s, state.storage, out, project_id=video.project_id or (scene.project_id if scene else None),
                                   source="frame", name=name, move=True)
     has = (await s.execute(select(Lineage.id).where(Lineage.child_asset_id == asset.id,
                                                     Lineage.parent_asset_id == video.id))).first()
     if not has:
         s.add(Lineage(child_asset_id=asset.id, parent_asset_id=video.id, role="frame"))
+    if body.entity_id:
+        from sqlalchemy import func
+
+        from app.db.models import Entity, EntityAsset
+
+        e = await s.get(Entity, body.entity_id)
+        if e is None:
+            raise bad_request("找不到这个设定")
+        if await s.get(EntityAsset, (e.id, asset.id)) is None:
+            n = (await s.execute(select(func.count()).select_from(EntityAsset).where(EntityAsset.entity_id == e.id))).scalar()
+            s.add(EntityAsset(entity_id=e.id, asset_id=asset.id, role="main" if n == 0 else "other", order=n))
+            e.version += 1
     await s.commit()
     state.bus.publish("asset.ready", asset_id=asset.id)
     return asset_out(asset, state)

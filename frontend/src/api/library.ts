@@ -22,10 +22,10 @@ export const useEntities = (s: LibraryScope, kind?: EntityKind, q?: string) =>
     queryFn: () => api<Entity[]>(`/entities?${scopeQs(s)}${kind ? `&kind=${kind}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
   });
 
-export const useAssets = (s: LibraryScope, opts: { kind?: string; source?: string; q?: string }) =>
+export const useAssets = (s: LibraryScope, opts: { kind?: string; source?: string; unfiled?: boolean; q?: string }) =>
   useQuery({
-    queryKey: ['assets', s.projectId, s.scope, opts.kind, opts.source, opts.q],
-    queryFn: () => api<Asset[]>(`/assets?${scopeQs(s)}${opts.kind ? `&kind=${opts.kind}` : ''}${opts.source ? `&source=${opts.source}` : ''}${opts.q ? `&q=${encodeURIComponent(opts.q)}` : ''}`),
+    queryKey: ['assets', s.projectId, s.scope, opts.kind, opts.source, opts.unfiled, opts.q],
+    queryFn: () => api<Asset[]>(`/assets?${scopeQs(s)}${opts.kind ? `&kind=${opts.kind}` : ''}${opts.source ? `&source=${opts.source}` : ''}${opts.unfiled ? '&unfiled=true' : ''}${opts.q ? `&q=${encodeURIComponent(opts.q)}` : ''}`),
   });
 
 export const useAssetDetail = (id: string | undefined) =>

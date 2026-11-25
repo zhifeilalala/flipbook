@@ -97,6 +97,12 @@ def test_api_smoke(tmp_path, monkeypatch):
             asyncio.run(asyncio.sleep(0.1))
         assert t["status"] == "done", t
         assert c.get(t["output"]["url"]).status_code == 200
+        # 截帧预览：只返回图片，不进素材库
+        before = len(c.get(f"/api/v1/assets?project_id={p['id']}").json())
+        pv = c.get(f"/api/v1/takes/{t['id']}/frame", params={"time": 1.0})
+        assert pv.status_code == 200 and pv.headers["content-type"] == "image/png" and pv.content[1:4] == b"PNG"
+        assert c.get(f"/api/v1/takes/{t['id']}/frame", params={"last": "true"}).status_code == 200
+        assert len(c.get(f"/api/v1/assets?project_id={p['id']}").json()) == before
         # 截帧：指定时间、最后一帧，都进本项目素材库，来历指向成片
         f1 = c.post(f"/api/v1/takes/{t['id']}/frame", json={"time": 1.0})
         assert f1.status_code == 201, f1.text
@@ -108,6 +114,16 @@ def test_api_smoke(tmp_path, monkeypatch):
         assert fl["name"].endswith("_尾帧.png") and fl["id"] != f1["id"]
         late = c.post(f"/api/v1/takes/{t['id']}/frame", json={"time": 999}).json()
         assert late["id"] == fl["id"]          # 超出结尾退回最后一帧，同内容复用
+        # 未归类 / 全部；带 entity_id 截的帧直接放进那个设定，就不算未归类了
+        unf = c.get(f"/api/v1/assets?project_id={p['id']}&unfiled=true").json()
+        assert {f1["id"], fl["id"]} <= {x["id"] for x in unf} and t["output"]["id"] not in {x["id"] for x in unf}
+        ent = c.post("/api/v1/entities", json={"kind": "character", "name": "阿甲", "project_id": p["id"]}).json()
+        f2 = c.post(f"/api/v1/takes/{t['id']}/frame", json={"time": 2.0, "entity_id": ent["id"]}).json()
+        ent2 = [e for e in c.get(f"/api/v1/entities?project_id={p['id']}").json() if e["id"] == ent["id"]][0]
+        assert [i["asset"]["id"] for i in ent2["images"]] == [f2["id"]]
+        assert f2["id"] not in {x["id"] for x in c.get(f"/api/v1/assets?project_id={p['id']}&unfiled=true").json()}
+        summ = c.get(f"/api/v1/library/summary?project_id={p['id']}").json()
+        assert summ["all"] == sum(summ["assets"].values()) and summ["unfiled"] == len(unf)
         detail = c.get(f"/api/v1/assets/{f1['id']}/detail").json()
         assert [(x["asset"]["id"], x["role"]) for x in detail["inputs"]] == [(t["output"]["id"], "frame")]
         sel = c.post(f"/api/v1/shots/{shot['id']}/select", json={"take_id": t["id"]}).json()
@@ -115,6 +131,13 @@ def test_api_smoke(tmp_path, monkeypatch):
         projects = c.get("/api/v1/projects").json()
         assert projects[0]["shot_count"] == 1 and projects[0]["selected_count"] == 1
         assert projects[0]["cover_url"]
+        # 新建镜头插在某个镜头后面，编号接着它
+        s2 = c.post(f"/api/v1/projects/{p['id']}/shots", json={"description": "第二个"}).json()
+        mid = c.post(f"/api/v1/projects/{p['id']}/shots", json={"after_id": shot["id"]}).json()
+        mid2 = c.post(f"/api/v1/projects/{p['id']}/shots", json={"after_id": mid["id"]}).json()
+        assert (mid["code"], mid2["code"]) == ("S01-2", "S01-3")
+        order = [x["code"] for x in c.get(f"/api/v1/projects/{p['id']}/scenes").json()[0]["shots"]]
+        assert order == ["S01", "S01-2", "S01-3", s2["code"]]
 
         # 分镜导入：新建项目，再合并一次（只更新文字，不重复建镜头）
         from pathlib import Path

@@ -42,7 +42,7 @@ async def upload_asset(file: UploadFile = File(...), project_id: str | None = Fo
 
 @router.get("/assets", response_model=list[AssetOut])
 async def list_assets(project_id: str | None = None, kind: str | None = None, scope: str = "project",
-                      q: str | None = None, source: str | None = None, limit: int = 200,
+                      q: str | None = None, source: str | None = None, unfiled: bool = False, limit: int = 200,
                       s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
     stmt = select(Asset).where(Asset.deleted_at.is_(None))
     if scope == "global":
@@ -59,6 +59,11 @@ async def list_assets(project_id: str | None = None, kind: str | None = None, sc
         stmt = stmt.where(Asset.kind == kind)
     if source:
         stmt = stmt.where(Asset.source == source)
+    if unfiled:
+        # 未归类：没放进任何设定的文件（生成的成片有自己的分组，不算）
+        from app.db.models import EntityAsset
+
+        stmt = stmt.where(Asset.id.not_in(select(EntityAsset.asset_id)), Asset.source != "generated")
     if q:
         stmt = stmt.where(Asset.name.contains(q))
     rows = (await s.execute(stmt.order_by(Asset.created_at.desc()).limit(min(limit, 1000)))).scalars().all()

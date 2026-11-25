@@ -14,6 +14,7 @@ import AssetDetailPanel from './AssetDetailPanel';
 import EntityDetailPanel from './EntityDetailPanel';
 import FillMissing, { useGeneratingEntities } from './FillMissing';
 import { KIND_NAMES } from './names';
+import NewEntityDialog from './NewEntityDialog';
 
 type Cat = { group: 'entity'; kind: EntityKind } | { group: 'asset'; kind: string } | { group: 'all' } | { group: 'generated' } | { group: 'needs' };
 
@@ -72,16 +73,9 @@ export default function LibraryPage() {
   const project = projects.data?.find((p) => p.id === projectId);
   const targetProject = global ? null : projectId;
 
-  const newEntity = async () => {
-    if (cat.group !== 'entity') return;
-    setError('');
-    try {
-      const e = await saveEntity.mutateAsync({ kind: cat.kind, name: `新${KIND_NAMES[cat.kind]}`, project_id: targetProject });
-      setSelected({ type: 'entity', id: e.id });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '新建失败');
-    }
-  };
+  // 新建设定：先弹表单填好再建，不先冒出一个空的「新角色」
+  const [creating, setCreating] = useState<EntityKind | null>(null);
+  const newEntity = () => { if (cat.group === 'entity') setCreating(cat.kind); };
 
   const upload = async () => {
     const files = await platform.pickFiles({ accept: ['image/*', 'video/*', 'audio/*', '.txt', '.md', '.pdf', '.json'], multiple: true });
@@ -270,6 +264,10 @@ export default function LibraryPage() {
         {(cat.group === 'asset' || cat.group === 'all' || cat.group === 'generated') && assets.data?.length === 0 && <Empty text="这里还是空的。上传文件，或者在镜头里生成。" />}
       </section>
 
+      {creating && (
+        <NewEntityDialog kind={creating} projectId={targetProject ?? null} onClose={() => setCreating(null)}
+          onCreated={(e) => { setCreating(null); setSelected({ type: 'entity', id: e.id }); setScrollId(e.id); }} />
+      )}
       {selected && (
         <aside className="panel lib-detail col">
           {selected.type === 'entity'

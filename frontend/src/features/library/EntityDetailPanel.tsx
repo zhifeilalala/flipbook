@@ -119,13 +119,14 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
           onClick={() => copyText(sheet).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); })}>
           <Copy size={13} /> {copied ? '已复制' : '复制'}
         </button>
-        <button className="btn ghost" style={{ height: 28, padding: '0 10px', fontSize: 13, color: 'var(--acc)' }}
-          onClick={() => setGenerating(true)} title="用出图模型直接生成设定图，挑好的加进这个设定">
+        <button className="btn ghost" style={{ height: 28, padding: '0 10px', fontSize: 13, color: sheet.trim() ? 'var(--acc)' : undefined }}
+          onClick={() => setGenerating(true)} disabled={!sheet.trim()}
+          title={sheet.trim() ? '用出图模型按这段提示词生成设定图，挑好的用上' : `先在下面写好${SHEET_LABEL[e.kind]}提示词，再 AI 出图`}>
           <Sparkles size={13} /> AI 生成
         </button>
       </div>
       <textarea className="field" rows={4} value={sheet} aria-label="设定图提示词"
-        placeholder="点「AI 生成」直接出图，或复制到外部工具生成后用下面的「加图」放进来。导入分镜时 AI 会一起写好；也可以自己写。"
+        placeholder="写好后点上面的「AI 生成」出图，或复制到外部工具生成、用下面的「加图」放进来。导入分镜时 AI 会一起写好。"
         onChange={(ev) => setSheet(ev.target.value)} onBlur={() => sheet !== (e.image_prompt ?? '') && patch({ image_prompt: sheet })}
         style={{ resize: 'vertical', lineHeight: 1.6 }} />
 

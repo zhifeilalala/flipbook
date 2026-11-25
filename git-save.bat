@@ -23,6 +23,7 @@ if not exist ".git" (
 )
 
 git config user.name "huai"
+git config core.autocrlf false
 git config --get user.email >nul 2>nul || git config user.email "huai@localhost"
 
 git add -A
@@ -54,5 +55,6 @@ set /p N=<"%TEMP%\fb_count.txt"
 echo [ok] !N! commit(s) in total
 
 :end
+if /i "%~1"=="nopause" exit /b 0
 echo.
 pause

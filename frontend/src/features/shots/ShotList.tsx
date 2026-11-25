@@ -1,8 +1,8 @@
 import { ArrowLeft, Plus, Search, Upload } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { posterUrl } from '../../api/client';
-import { useCreateShot } from '../../api/hooks';
+import { useCreateShot, useUpdateProject } from '../../api/hooks';
 import type { Project, Scene, Shot } from '../../api/types';
 import Dialog from '../../components/Dialog';
 import { STATUS_NAMES } from '../../lib/format';
@@ -27,6 +27,22 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState('');
+  const updateProject = useUpdateProject();
+
+  // 从胶片条、链接等别处切到某个镜头时，左边列表把它滚进视野（已经看得见就不动）
+  const total = scenes.reduce((n, sc) => n + sc.shots.length, 0);
+  useEffect(() => {
+    if (currentId) document.getElementById(`shot-item-${currentId}`)?.scrollIntoView({ block: 'nearest' });
+  }, [currentId, total]);
+
+  /** 回车或点别处就保存；空名字或没改就不动 */
+  const commitName = () => {
+    setRenaming(false);
+    const name = draft.trim();
+    if (project && name && name !== project.name) updateProject.mutate({ id: project.id, name });
+  };
 
   const filtered = useMemo(() => {
     const k = q.trim().toLowerCase();
@@ -42,8 +58,22 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
       <div className="row" style={{ padding: '0 2px' }}>
         <Link to="/" className="icon-btn" aria-label="返回首页"><ArrowLeft size={18} /></Link>
         <div className="grow">
-          <div className="tiny dim">项目</div>
-          <div className="ellipsis" style={{ fontWeight: 600 }} title={project?.name}>{project?.name ?? '…'}</div>
+          {renaming && project ? (
+            <input className="field" autoFocus value={draft} aria-label="项目名称" maxLength={120}
+              style={{ height: 30, padding: '0 8px', fontWeight: 600, width: '100%' }}
+              onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.currentTarget.select()}
+              onBlur={commitName}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Escape') { setDraft(project.name); setRenaming(false); }
+              }} />
+          ) : (
+            <button className="ellipsis" style={{ fontWeight: 600, display: 'block', maxWidth: '100%', textAlign: 'left', cursor: 'text' }}
+              title={project ? `${project.name}（点击改名）` : undefined} disabled={!project}
+              onClick={() => { if (project) { setDraft(project.name); setRenaming(true); } }}>
+              {project?.name ?? '…'}
+            </button>
+          )}
         </div>
       </div>
       <label className="row" style={{ height: 40, padding: '0 14px', borderRadius: 20, background: 'var(--in)', color: 'var(--dim)' }}>
@@ -59,7 +89,7 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
               第 {sc.code} 场{sceneTitle(sc)}
             </div>
             {sc.shots.map((s) => (
-              <button key={s.id} onClick={() => onPick(s)} className="row"
+              <button key={s.id} id={`shot-item-${s.id}`} onClick={() => onPick(s)} className="row"
                 style={{ padding: 8, borderRadius: 14, textAlign: 'left', gap: 10, background: s.id === currentId ? 'var(--sf2)' : undefined }}>
                 <div className="media-empty" style={{ width: 56, height: 32, borderRadius: 8, flex: 'none', overflow: 'hidden' }}>
                   {s.selected_url && <video src={posterUrl(s.selected_url)} muted preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}

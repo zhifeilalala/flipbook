@@ -71,7 +71,12 @@ class ShotUpdate(BaseModel):
     sfx: str | None = None
     dialogue: list[dict[str, Any]] | None = None
     characters: list[str] | None = None
+    props: list[str] | None = None
     status: str | None = None
+
+
+class SceneUpdate(BaseModel):
+    location_entity_id: str | None = None   # 传 null 就是去掉这场的场地设定
 
 
 class ShotOut(ORM):

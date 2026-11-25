@@ -14,13 +14,16 @@ export type Picked = { type: 'entity'; entity: Entity } | { type: 'asset'; asset
  * 从素材库挑东西：设定（角色 / 场景 / 风格 / 道具）或单个文件。范围是本项目 + 全局。
  * allowEntities=false 时只挑文件（比如给设定加图）。
  */
-export default function LibraryPicker({ projectId, onClose, onPick, allowEntities = true, kinds = ['image', 'audio', 'video'], title = '从素材库添加' }: {
+export default function LibraryPicker({ projectId, onClose, onPick, allowEntities = true, kinds = ['image', 'audio', 'video'], title = '从素材库添加', entityKinds, allowEmpty = false, single = false }: {
   projectId?: string;
   onClose: () => void;
   onPick: (items: Picked[]) => void;
   allowEntities?: boolean;
   kinds?: string[];
   title?: string;
+  entityKinds?: string[];   // 只列这些类型的设定
+  allowEmpty?: boolean;     // 没图的设定也能选（比如给镜头加需求，不是放进参考）
+  single?: boolean;         // 只能选一个
 }) {
   const tabs = [...(allowEntities ? [{ id: 'entity', label: '设定' }] : []), ...kinds.map((k) => ({ id: k, label: KIND_NAMES[k] ?? k }))];
   const [tab, setTab] = useState(tabs[0].id);
@@ -36,7 +39,10 @@ export default function LibraryPicker({ projectId, onClose, onPick, allowEntitie
     setPicked((m) => {
       const n = new Map(m);
       if (n.has(key)) n.delete(key);
-      else n.set(key, p);
+      else {
+        if (single) n.clear();
+        n.set(key, p);
+      }
       return n;
     });
 
@@ -68,17 +74,17 @@ export default function LibraryPicker({ projectId, onClose, onPick, allowEntitie
           <Search size={16} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索名称" style={{ flex: 1, minWidth: 0, background: 'none', border: 0, outline: 'none' }} />
         </label>
-        <button className="btn" onClick={upload} disabled={busy}><Upload size={16} /> {busy ? '上传中…' : '上传新文件'}</button>
+        {kinds.length > 0 && <button className="btn" onClick={upload} disabled={busy}><Upload size={16} /> {busy ? '上传中…' : '上传新文件'}</button>}
       </div>
 
       <div className="scroll" style={{ maxHeight: '55vh', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 10, alignContent: 'start' }}>
         {tab === 'entity'
-          ? entities.data?.map((e) => {
+          ? entities.data?.filter((e) => !entityKinds || entityKinds.includes(e.kind)).map((e) => {
               const key = `e:${e.id}`;
               return (
                 <Tile key={key} on={picked.has(key)} onClick={() => toggle(key, { type: 'entity', entity: e })}
                   kind={e.kind} url={e.cover_url} name={e.name}
-                  sub={`${KIND_NAMES[e.kind]} · ${e.images.length} 张${e.project_id ? '' : ' · 全局'}`} disabled={e.images.length === 0} />
+                  sub={`${KIND_NAMES[e.kind]} · ${e.images.length} 张${e.project_id ? '' : ' · 全局'}`} disabled={!allowEmpty && e.images.length === 0} />
               );
             })
           : assets.data?.map((a) => {
@@ -89,7 +95,7 @@ export default function LibraryPicker({ projectId, onClose, onPick, allowEntitie
         {tab === 'entity' && entities.data?.length === 0 && <div className="small dim">还没有设定，去素材库里新建。</div>}
         {tab !== 'entity' && assets.data?.length === 0 && <div className="small dim">没有文件，点「上传新文件」。</div>}
       </div>
-      {tab === 'entity' && <div className="tiny dim">没有图的设定不能选，先在素材库里给它加图。</div>}
+      {tab === 'entity' && !allowEmpty && <div className="tiny dim">没有图的设定不能选，先在素材库里给它加图。</div>}
 
       <div className="row">
         <span className="small dim">已选 {picked.size} 项</span>

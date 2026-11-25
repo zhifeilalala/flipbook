@@ -1,19 +1,18 @@
 import { ArrowRight, Lock, Unlock } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { posterUrl } from '../../api/client';
 import { useShotInputs } from '../../api/connections';
 import {
   useCleanupTakes, useDeleteTake, useGenerate, useJobAction, useProject, useProviders, useRerun, useScenes, useSelectTake, useTakes, useUpdateShot,
 } from '../../api/hooks';
 import type { Provider, Scene, Shot, Take } from '../../api/types';
 import Dropdown, { Option } from '../../components/Dropdown';
-import { formatDuration, SLOT_NAMES } from '../../lib/format';
+import { SLOT_NAMES } from '../../lib/format';
 import { platform } from '../../platform';
 import { imageCount, labelsOf, materialsOf, MODES, modeSupported, refCap, slotsFor, type Mode } from './materials';
 import PromptEditor from './PromptEditor';
 import RefPanel from './RefPanel';
-import ResizeHandle, { SIDE_PANEL, useRestorePanels } from '../../components/ResizeHandle';
+import ResizeHandle, { PROMPT_H, SIDE_PANEL, useRestorePanels, VResizeHandle } from '../../components/ResizeHandle';
 import { setCurrentProject } from '../../lib/currentProject';
 import ShotList from './ShotList';
 import { Player, TakeGrid } from './TakeViewer';
@@ -55,9 +54,9 @@ export default function ShotWorkspace() {
     <>
       <ShotList project={project.data} scenes={scenes.data ?? []} currentId={shot?.id} onPick={pick} />
       {shot ? (
-        <ShotMain key={shot.id} projectId={projectId} shot={shot} scene={scene} scenes={scenes.data ?? []}
+        <ShotMain key={shot.id} projectId={projectId} shot={shot} scene={scene}
           aspect={project.data?.aspect ?? '16:9'} providers={providers.data ?? []} provider={provider}
-          usable={usable} onProvider={chooseProvider} mode={mode} onMode={chooseMode} onPick={pick} />
+          usable={usable} onProvider={chooseProvider} mode={mode} onMode={chooseMode} />
       ) : (
         <main className="ws-main col" style={{ alignItems: 'center', justifyContent: 'center' }}>
           <div className="dim">{scenes.isLoading ? '加载中…' : '这个项目还没有镜头'}</div>
@@ -67,11 +66,10 @@ export default function ShotWorkspace() {
   );
 }
 
-function ShotMain({ projectId, shot, scene, scenes, aspect, providers, provider, usable, onProvider, mode, onMode, onPick }: {
+function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable, onProvider, mode, onMode }: {
   projectId: string;
   shot: Shot;
   scene: Scene | undefined;
-  scenes: Scene[];
   aspect: string;
   providers: Provider[];
   provider: Provider | undefined;
@@ -79,7 +77,6 @@ function ShotMain({ projectId, shot, scene, scenes, aspect, providers, provider,
   onProvider: (id: string) => void;
   mode: Mode;
   onMode: (m: Mode) => void;
-  onPick: (s: Shot) => void;
 }) {
   const takes = useTakes(shot.id);
   const generate = useGenerate(projectId, shot.id);
@@ -156,9 +153,6 @@ function ShotMain({ projectId, shot, scene, scenes, aspect, providers, provider,
   const junk = list.filter((t) => t.status === 'failed' || t.status === 'canceled').length;
 
   const error = generate.error ?? select.error ?? rerun.error ?? jobAction.error ?? delTake.error ?? cleanup.error;
-  const allShots = scenes.flatMap((sc) => sc.shots);
-  const selectedCount = allShots.filter((s) => s.selected_take_id).length;
-  const total = allShots.reduce((a, s) => a + (s.duration ?? 0), 0);
 
   return (
     <>
@@ -175,19 +169,22 @@ function ShotMain({ projectId, shot, scene, scenes, aspect, providers, provider,
           busy={select.isPending || rerun.isPending || jobAction.isPending || delTake.isPending} />
 
         {list.length > 0 && (
-          <div className="row small" style={{ gap: 12 }}>
-            <span className="dim grow">Takes · {list.length} 条　点一条放到上方播放器，满意就「选用这条」</span>
-            {junk > 0 && (
-              <button className="dim" onClick={() => cleanup.mutate(undefined)} disabled={cleanup.isPending} style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
-                清理失败 / 已取消的 {junk} 条
-              </button>
-            )}
+          <div className="takes-box col" style={{ gap: 10 }}>
+            <div className="row small" style={{ gap: 12 }}>
+              <span className="dim grow">Takes · {list.length} 条　点一条放到上方播放器，满意就「选用这条」</span>
+              {junk > 0 && (
+                <button className="dim" onClick={() => cleanup.mutate(undefined)} disabled={cleanup.isPending} style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
+                  清理失败 / 已取消的 {junk} 条
+                </button>
+              )}
+            </div>
+            <TakeGrid takes={list} viewingId={viewing?.id} onView={(t) => setViewingId(t.id)} onDelete={onDelete} providerName={providerName} />
           </div>
         )}
-        <TakeGrid takes={list} viewingId={viewing?.id} onView={(t) => setViewingId(t.id)} onDelete={onDelete} providerName={providerName} />
 
         {error && <div className="error-box">{error.message}</div>}
 
+        <VResizeHandle panel={PROMPT_H} label="调整提示词框高度" />
         {/* 提示词 + 生成 */}
         <div className="panel col" style={{ padding: '12px 12px 10px 16px', borderRadius: 22, gap: 8 }}>
           {!shot.prompt?.trim() && (
@@ -210,20 +207,6 @@ function ShotMain({ projectId, shot, scene, scenes, aspect, providers, provider,
               disabled={!!blocker || generate.isPending} title="Ctrl / ⌘ + Enter">
               生成 <ArrowRight size={16} />
             </button>
-          </div>
-        </div>
-
-        {/* 胶片条：整片的镜头顺序 */}
-        <div className="panel row" style={{ padding: 8, borderRadius: 16, gap: 6, overflowX: 'auto' }}>
-          {allShots.map((s) => (
-            <button key={s.id} onClick={() => onPick(s)} title={s.description}
-              className="media-empty" style={{ position: 'relative', flex: '0 0 104px', height: 44, borderRadius: 8, overflow: 'hidden', outline: s.id === shot.id ? '2px solid var(--acc)' : 'none', outlineOffset: -2 }}>
-              {s.selected_url && <video src={posterUrl(s.selected_url)} muted preload="metadata" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />}
-              <span className="over-chip" style={{ position: 'absolute', left: 4, bottom: 4, fontSize: 10 }}>{s.code}</span>
-            </button>
-          ))}
-          <div className="small dim" style={{ marginLeft: 'auto', paddingRight: 6, whiteSpace: 'nowrap' }}>
-            合计 {formatDuration(total)} · {selectedCount} / {allShots.length} 已选定
           </div>
         </div>
       </main>

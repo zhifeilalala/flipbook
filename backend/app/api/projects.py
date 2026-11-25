@@ -8,10 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import bad_request, get_session, get_state, not_found
 from app.api.schemas import (
-    ImportResult, ProjectCreate, ProjectOut, ProjectUpdate, SceneCreate, SceneOut, ShotCreate, ShotOut,
-    ShotUpdate,
+    ImportResult, ProjectCreate, ProjectOut, ProjectUpdate, SceneCreate, SceneOut, SceneUpdate, ShotCreate,
+    ShotOut, ShotUpdate,
 )
-from app.db.models import Asset, Project, Scene, Shot, Take
+from app.db.models import Asset, Entity, Project, Scene, Shot, Take
 from app.importers.shotlist import ShotlistError, apply_shotlist, json_schema, parse_shotlist
 from app.state import AppState
 
@@ -301,3 +301,18 @@ async def update_shot(shot_id: str, body: ShotUpdate, s: AsyncSession = Depends(
         setattr(shot, k, v)
     await s.commit()
     return shot
+
+
+@router.patch("/scenes/{scene_id}", response_model=SceneOut)
+async def update_scene(scene_id: str, body: SceneUpdate, s: AsyncSession = Depends(get_session)):
+    """目前只能改这一场的场地设定（同场所有镜头共用）。"""
+    sc = await s.get(Scene, scene_id)
+    if sc is None:
+        raise not_found("场")
+    data = body.model_dump(exclude_unset=True)
+    if data.get("location_entity_id") and await s.get(Entity, data["location_entity_id"]) is None:
+        raise not_found("设定")
+    for k, v in data.items():
+        setattr(sc, k, v)
+    await s.commit()
+    return SceneOut.model_validate(sc)

@@ -76,20 +76,19 @@ export default function Rail({ connected, onSettings }: { connected: boolean; on
         className={`rail-btn ${pathname === '/assets' ? 'active' : ''}`} aria-label="素材库" title="素材库">
         <FolderOpen size={20} />
       </Link>
+      <div className="spacer" />
       <Link to="/models" className={`rail-btn ${pathname === '/models' ? 'active' : ''}`} aria-label="模型与密钥" title="模型与密钥">
         <Blocks size={20} />
       </Link>
-      <div className="spacer" />
-      <span
-        className={`dot ${connected ? 'ok' : 'err'}`}
-        title={connected ? '已连上后端' : '后端没连上，正在重试'}
-        style={{ margin: 8 }}
-      />
       <button className="rail-btn" onClick={toggle} aria-label="切换深色 / 浅色" title="切换深色 / 浅色">
         {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
       </button>
-      <button className="rail-btn" onClick={onSettings} aria-label="设置" title="设置">
+      {/* 后端连接状态：小圆点挂在设置图标右上角，不单独占一格 */}
+      <button className="rail-btn" onClick={onSettings} aria-label="设置" style={{ position: 'relative' }}
+        title={`设置 · ${connected ? '已连上后端' : '后端没连上，正在重试'}`}>
         <Settings2 size={20} />
+        <span className={`dot ${connected ? 'ok' : 'err'}`}
+          style={{ position: 'absolute', right: 8, top: 8, width: 8, height: 8, boxShadow: '0 0 0 2px var(--sf)' }} />
       </button>
     </nav>
   );

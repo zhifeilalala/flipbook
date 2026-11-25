@@ -95,10 +95,26 @@ export default function LibraryPage() {
     }
   };
 
-  const openedEntity = useEntities(scope).data?.find((e) => e.id === params.get('entity'));
+  // 从别处（比如镜头的「分镜需要」）带着 ?entity= 跳过来：切到它的分类、选中、滚到它的卡片。
+  // 地址栏的 entity 参数会被上面的 effect 抹掉，所以挂载时先记下来
+  const [focusId, setFocusId] = useState(params.get('entity'));
+  const [scrollId, setScrollId] = useState<string | null>(null);
+  const focusEntity = useEntities({ projectId, scope: 'all' }).data?.find((e) => e.id === focusId);
   useEffect(() => {
-    if (openedEntity) setCat({ group: 'entity', kind: openedEntity.kind });
-  }, [openedEntity?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!focusEntity) return;
+    setCat({ group: 'entity', kind: focusEntity.kind });
+    setGlobal(!focusEntity.project_id);
+    setSelected({ type: 'entity', id: focusEntity.id });
+    setScrollId(focusEntity.id);
+    setFocusId(null);
+  }, [focusEntity?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!scrollId) return;
+    const el = document.getElementById(`lib-card-${scrollId}`);
+    if (!el) return;   // 分类 / 范围切换后列表还没刷出来，等下一次
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setScrollId(null);
+  }, [scrollId, entities.data]);
 
   const isOn = (c: Cat) => JSON.stringify(c) === JSON.stringify(cat);
   const CatBtn = ({ c, label, n }: { c: Cat; label: string; n?: number }) => (
@@ -118,7 +134,7 @@ export default function LibraryPage() {
             <button className={global ? 'on' : ''} onClick={() => { setGlobal(true); setSelected(null); }}>全局</button>
           </div>
           {!global ? (
-            <Dropdown value={project?.name ?? (projects.data?.length === 0 ? '还没有项目' : '选择项目')} width={260} block title={project?.name}>
+            <Dropdown value={project?.name ?? (projects.data?.length === 0 ? '还没有项目' : '选择项目')} width={240} block title={project?.name}>
               {(close) => (
                 <>
                   <div className="label" style={{ padding: '6px 10px 4px' }}>切换项目</div>
@@ -195,7 +211,7 @@ export default function LibraryPage() {
         <div className="lib-grid">
           {cat.group === 'needs' ? null : cat.group === 'entity'
             ? entities.data?.map((e) => (
-                <button key={e.id} className={`lib-card ${selected?.id === e.id ? 'on' : ''}`} onClick={() => setSelected({ type: 'entity', id: e.id })}>
+                <button key={e.id} id={`lib-card-${e.id}`} className={`lib-card ${selected?.id === e.id ? 'on' : ''}`} onClick={() => setSelected({ type: 'entity', id: e.id })}>
                   <div style={{ position: 'relative' }}>
                     <MediaThumb kind={e.kind} url={e.cover_url} alt={e.name} ratio="4 / 5" rounded={12} />
                     {e.images.length > 1 && (

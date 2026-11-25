@@ -173,18 +173,27 @@ export default function RefPanel({ projectId, shot, mode, caps, materials }: {
 
   return (
     <div className="col" style={{ gap: 8 }}>
-      <div className="row small" style={{ gap: 6 }}>
-        <span className="grow dim">{counts}</span>
-        <button className="btn ghost" style={{ height: 30, padding: '0 10px', fontSize: 13 }} onClick={() => setPicker('refs')}>
-          <FolderOpen size={14} /> 素材库
-        </button>
-      </div>
-
-      <NeedsBar projectId={projectId} shotId={shot.id}
+      <NeedsBar projectId={projectId} shot={shot}
         onBring={(ids) => addRefs(ids.flatMap((id) => {
           const e = entities.data?.find((x) => x.id === id);
           return e ? fromPicked([{ type: 'entity', entity: e }]) : [];
         }))} />
+
+      <div className="row small" style={{ gap: 8, marginTop: 6, alignItems: 'baseline' }}>
+        <span className="grow" style={{ whiteSpace: 'nowrap' }}>发给模型的参考</span>
+        <span className="dim tiny" style={{ whiteSpace: 'nowrap' }}>{counts}</span>
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn ghost grow" style={{ height: 32, justifyContent: 'center', fontSize: 13 }} onClick={() => setPicker('refs')}
+          title="从素材库里已有的设定和文件里选">
+          <FolderOpen size={14} /> 从素材库选
+        </button>
+        <button className="btn ghost grow" style={{ height: 32, justifyContent: 'center', fontSize: 13 }} onClick={add} disabled={busy}
+          title="从电脑选文件，会同时存进本项目的素材库">
+          <Plus size={14} /> {busy ? '上传中' : '上传文件'}
+        </button>
+      </div>
+      {all.length === 0 && <div className="tiny dim">还没有参考。上面点设定放进来，或从素材库选、上传文件。</div>}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))', gap: 6 }}>
         {all.map(({ r, list }) => {
@@ -213,10 +222,6 @@ export default function RefPanel({ projectId, shot, mode, caps, materials }: {
             </div>
           );
         })}
-        <button onClick={add} disabled={busy} aria-label="上传参考素材"
-          style={{ aspectRatio: '1', borderRadius: 10, border: '1px dashed var(--line)', color: 'var(--dim)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-          <Plus size={18} /><span className="tiny">{busy ? '上传中' : '上传'}</span>
-        </button>
       </div>
       <div className="tiny dim" style={{ lineHeight: 1.6 }}>
         提示词里输入 @ 引用；发送时按顺序叫 图1、图2…，蓝框的是设定，占它那几张图。拖动调整顺序。

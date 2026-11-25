@@ -35,18 +35,22 @@ export function Player({ take, shotCode, providerName, currentProvider, onSelect
   const progressText = useProgressText(take);
 
   return (
-    <div className="col" style={{ gap: 10 }}>
-      <div className="media-empty" style={{ position: 'relative', width: '100%', aspectRatio: '16 / 9', maxHeight: '52vh', borderRadius: 20, overflow: 'hidden', background: url ? '#000' : undefined }}>
+    <div className="col player" style={{ gap: 10 }}>
+      <div className="player-wrap">
+      <div className={`player-stage ${url ? 'has-media' : 'media-empty'}`}>
+        {/* 背景：同一画面放大虚化，竖屏 / 方形等比例的两侧空白就不会是死黑 */}
+        {url && take?.output?.kind === 'video' && <video key={`bg${url}`} className="player-backdrop" src={url} muted preload="metadata" aria-hidden />}
+        {url && take?.output?.kind === 'image' && <img className="player-backdrop" src={url} alt="" aria-hidden />}
         {url && take?.output?.kind === 'video' && (
-          <video key={url} src={url} controls playsInline style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          <video key={url} className="player-media" src={url} controls playsInline />
         )}
         {url && take?.output?.kind === 'image' && (
-          <img src={url} alt={`${shotCode} T${take.number}`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          <img className="player-media" src={url} alt={`${shotCode} T${take.number}`} />
         )}
         {!url && (
           <div className="col" style={{ alignItems: 'center', gap: 8 }}>
             <Film size={28} />
-            <div className="small">
+            <div className="small" style={{ padding: '0 12px', textAlign: 'center' }}>
               {!take ? '还没有 Take，在下方输入提示词开始生成' : take.status === 'failed' ? '这条生成失败了' : take.status === 'canceled' ? '已取消' : `生成中 · ${progressText}`}
             </div>
           </div>
@@ -60,9 +64,10 @@ export function Player({ take, shotCode, providerName, currentProvider, onSelect
           </div>
         )}
       </div>
+      </div>
 
       {take && (
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8, flex: 'none' }}>
           {take.status === 'done' && (
             <button className={`btn sm ${take.selected ? '' : 'primary'}`} onClick={() => onSelect(take)} disabled={busy}>
               {take.selected ? <><X size={14} /> 取消选用</> : <><Check size={14} /> 选用这条</>}

@@ -76,7 +76,27 @@ export function useDeleteAsset() {
   return useMutation({ mutationFn: (id: string) => api<void>(`/assets/${id}`, { method: 'DELETE' }), onSuccess: refresh });
 }
 
-export const useShotNeeds = (shotId: string) =>
+/** 改镜头的出场角色 / 道具，或这一场的场地。改完刷新「分镜需要」和镜头列表。 */
+export function useEditNeeds(projectId: string, shotId: string) {
+  const qc = useQueryClient();
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ['shot-needs'] });
+    qc.invalidateQueries({ queryKey: ['library-needs'] });
+    qc.invalidateQueries({ queryKey: ['scenes', projectId] });
+  };
+  const shot = useMutation({
+    mutationFn: (body: { characters?: string[]; props?: string[] }) => api(`/shots/${shotId}`, { method: 'PATCH', json: body }),
+    onSuccess: done,
+  });
+  const scene = useMutation({
+    mutationFn: ({ sceneId, locationId }: { sceneId: string; locationId: string | null }) =>
+      api(`/scenes/${sceneId}`, { method: 'PATCH', json: { location_entity_id: locationId } }),
+    onSuccess: done,
+  });
+  return { shot, scene };
+}
+
+export const useShotNeeds =(shotId: string) =>
   useQuery({ queryKey: ['shot-needs', shotId], queryFn: () => api<NeedItem[]>(`/shots/${shotId}/needs`) });
 
 export const useLibraryNeeds = (projectId: string | undefined) =>

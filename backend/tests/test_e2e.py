@@ -199,6 +199,39 @@ def test_library_api(tmp_path, monkeypatch):
     get_settings.cache_clear()
 
 
+def test_edit_shot_needs(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    monkeypatch.setenv("FLIPBOOK_CONFIG", str(write_config(tmp_path)))
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        p = c.post("/api/v1/projects", json={"name": "需求编辑"}).json()
+        shot = c.post(f"/api/v1/projects/{p['id']}/shots", json={"description": "x", "duration": 4}).json()
+        loc = c.post("/api/v1/entities", json={"kind": "location", "name": "旧木桌", "project_id": p["id"]}).json()
+        assert c.get(f"/api/v1/shots/{shot['id']}/needs").json() == []
+
+        r = c.patch(f"/api/v1/shots/{shot['id']}", json={"props": ["泛黄合同"], "characters": ["博士"]})
+        assert r.status_code == 200
+        assert {(n["kind"], n["name"]) for n in c.get(f"/api/v1/shots/{shot['id']}/needs").json()} == {
+            ("prop", "泛黄合同"), ("character", "博士")}
+
+        assert c.patch(f"/api/v1/scenes/{shot['scene_id']}", json={"location_entity_id": loc["id"]}).status_code == 200
+        needs = c.get(f"/api/v1/shots/{shot['id']}/needs").json()
+        assert ("location", "旧木桌") in {(n["kind"], n["name"]) for n in needs}
+        assert c.patch(f"/api/v1/scenes/{shot['scene_id']}", json={"location_entity_id": "nope"}).status_code == 404
+
+        c.patch(f"/api/v1/shots/{shot['id']}", json={"props": []})
+        assert c.patch(f"/api/v1/scenes/{shot['scene_id']}", json={"location_entity_id": None}).status_code == 200
+        assert {(n["kind"], n["name"]) for n in c.get(f"/api/v1/shots/{shot['id']}/needs").json()} == {("character", "博士")}
+    get_settings.cache_clear()
+
+
 def test_project_trash_and_purge(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")

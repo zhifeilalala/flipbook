@@ -48,6 +48,7 @@ export interface Scene {
   heading: string;
   time: string;
   interior: boolean | null;
+  location_entity_id?: string | null;
   shots: Shot[];
 }
 

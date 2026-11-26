@@ -422,7 +422,12 @@ main.cut .seg button { padding: 0 12px; white-space: nowrap; }
 .imggen-ph { align-items: center; justify-content: center; gap: 8px; border-radius: 10px; background: var(--in); color: var(--dim); }
 .imggen-add { aspect-ratio: 1; align-items: center; justify-content: center; gap: 2px; border-radius: 10px; border: 1px dashed var(--line); color: var(--dim); }
 .imggen-add:hover:not(:disabled) { color: var(--tx); background: var(--sf2); }
-.imggen-actions .btn { padding: 0 8px; }
+.imggen-actions { display: flex; flex-direction: column; gap: 4px; }
+.imggen-actions .btn { white-space: nowrap; justify-content: center; padding: 0 6px; gap: 4px; }
+.imggen-main { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }   /* 主操作一行：用这张（+ 再加一张） */
+.imggen-sub { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }             /* 次要操作一行三等分 */
+.imggen-sub .btn { height: 28px; }
+.btn.danger:hover:not(:disabled) { color: var(--err); }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

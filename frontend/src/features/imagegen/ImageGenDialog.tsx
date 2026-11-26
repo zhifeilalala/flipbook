@@ -1,8 +1,10 @@
-import { Check, FolderOpen, ImagePlus, Loader2, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Check, FolderOpen, ImagePlus, Loader2, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
 import { uploadAsset } from '../../api/connections';
+import { useDeleteAsset } from '../../api/library';
 import { targetKey, useGenerateImages, useImageJobs, useImageProviders } from '../../api/images';
 import type { Asset, ImageJob, ImageTarget } from '../../api/types';
 import Dialog from '../../components/Dialog';
@@ -62,7 +64,7 @@ export default function ImageGenDialog({
   const aspects = caps?.aspects.length ? caps.aspects : COMMON_ASPECTS;
   const [chosenAspect, setAspect] = useState(aspect ?? '16:9');
   const effAspect = aspects.includes(chosenAspect) ? chosenAspect : aspects[0];
-  const [count, setCount] = useState(2);
+  const [count, setCount] = useState(1);
   const [seed, setSeed] = useState('');
   const [picking, setPicking] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -136,7 +138,19 @@ export default function ImageGenDialog({
   };
 
   const retry = (j: ImageJob) => api(`/jobs/${j.id}/retry`, { method: 'POST' }).then(() => jobs.refetch()).catch((e) => setError(e.message));
-  const list = jobs.data ?? [];
+  const qc = useQueryClient();
+  const delAsset = useDeleteAsset();
+  /** 删除一张结果：软删除，从素材库和用到它的设定里拿掉；已经是设定的图，先确认 */
+  const remove = (a: Asset) => {
+    if (used.has(a.id) && !window.confirm('这张图正在使用，删除后会同时从设定里拿掉。继续？')) return;
+    setError('');
+    delAsset.mutate(a.id, {
+      onSuccess: () => { qc.invalidateQueries({ queryKey: ['image-jobs'] }); setUsed((u) => { const n = new Set(u); n.delete(a.id); return n; }); },
+      onError: (e) => setError(e.message),
+    });
+  };
+  // 成功的任务图全删光了就不再占一格（不然会显示「没有生成出图」）
+  const list = (jobs.data ?? []).filter((j) => !(j.status === 'done' && j.outputs.length === 0));
   /** 点结果看大图：所有结果连着翻，大图上也能直接「用这张」 */
   const view = (a: Asset) => {
     const all = list.flatMap((j) => (j.status === 'done' ? j.outputs : []));
@@ -272,7 +286,7 @@ export default function ImageGenDialog({
             <div className="imggen-grid">
               {list.map((j) => <JobCard key={j.id} job={j} used={used} using={using} useLabel={onUse ? useLabel : undefined}
                 altLabel={onAlt ? altLabel : undefined} onAlt={(a) => use(a, 'alt')}
-                onUse={(a) => use(a)} onView={view} onRetry={() => retry(j)}
+                onUse={(a) => use(a)} onDelete={remove} onView={view} onRetry={() => retry(j)}
                 onAsRef={(a) => addRefs([assetItem(a)])} onPrompt={() => setPrompt(j.prompt)} />)}
             </div>
           )}
@@ -287,7 +301,7 @@ export default function ImageGenDialog({
   );
 }
 
-function JobCard({ job, used, using, useLabel, onUse, altLabel, onAlt, onView, onRetry, onAsRef, onPrompt }: {
+function JobCard({ job, used, using, useLabel, onUse, altLabel, onAlt, onView, onRetry, onAsRef, onPrompt, onDelete }: {
   job: ImageJob;
   used: Set<string>;
   using: string | null;
@@ -299,6 +313,7 @@ function JobCard({ job, used, using, useLabel, onUse, altLabel, onAlt, onView, o
   onRetry: () => void;
   onAsRef: (a: Asset) => void;
   onPrompt: () => void;
+  onDelete: (a: Asset) => void;
 }) {
   const ratio = (job.aspect ?? '1:1').replace(':', ' / ');
   if (job.status === 'queued' || job.status === 'running') {
@@ -327,17 +342,24 @@ function JobCard({ job, used, using, useLabel, onUse, altLabel, onAlt, onView, o
               <MediaThumb kind="image" url={a.url} alt={a.name} ratio={ratio} rounded={10} />
               {isUsed && <span className="over-chip" style={{ position: 'absolute', left: 6, top: 6, background: 'var(--ok)', color: '#fff' }}><Check size={10} /> 在用</span>}
             </button>
-            <div className="row imggen-actions" style={{ gap: 4 }}>
-              {useLabel && (
-                <button className="btn sm primary grow" style={{ justifyContent: 'center' }} disabled={using === a.id} onClick={() => onUse(a)}>
-                  {using === a.id ? '放入中…' : isUsed ? `✓ ${useLabel}` : useLabel}
-                </button>
+            <div className="imggen-actions">
+              {(useLabel || (altLabel && !isUsed)) && (
+                <div className="imggen-main">
+                  {useLabel && (
+                    <button className="btn sm primary" disabled={using === a.id} onClick={() => onUse(a)}>
+                      {using === a.id ? '放入中…' : isUsed ? `✓ ${useLabel}` : useLabel}
+                    </button>
+                  )}
+                  {altLabel && !isUsed && (
+                    <button className="btn sm" disabled={using === a.id} onClick={() => onAlt(a)}>{altLabel}</button>
+                  )}
+                </div>
               )}
-              {altLabel && !isUsed && (
-                <button className="btn sm ghost" disabled={using === a.id} onClick={() => onAlt(a)}>{altLabel}</button>
-              )}
-              <button className="btn sm ghost" title="把这张加进参考图，再改提示词生成" onClick={() => onAsRef(a)}>参考</button>
-              <button className="btn sm ghost" title="把当时的提示词放回左边" onClick={onPrompt}>提示词</button>
+              <div className="imggen-sub">
+                <button className="btn sm ghost" title="把这张加进参考图，再改提示词生成" onClick={() => onAsRef(a)}>参考</button>
+                <button className="btn sm ghost" title="把当时的提示词放回左边" onClick={onPrompt}>提示词</button>
+                <button className="btn sm ghost danger" title="删除这张图（从素材库里拿掉）" onClick={() => onDelete(a)}><Trash2 size={13} /> 删除</button>
+              </div>
             </div>
           </div>
         );

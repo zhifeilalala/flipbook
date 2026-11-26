@@ -143,3 +143,41 @@ async def fill_entities(
                                      target={"type": "entity", "entity_id": eid}, count=1,
                                      aspect=KIND_ASPECT.get(e.kind, "16:9"), auto_attach=True)
     return jobs, skipped
+
+
+async def fill_shots(
+    s: AsyncSession, registry: ProviderRegistry, *, provider_id: str, shot_ids: list[str],
+) -> tuple[list[Job], list[dict[str, str]]]:
+    """没有任何参考的镜头（空镜、字幕卡、抽象画面）各按画面提示词生成 1 张，完成后自动放进镜头的参考图。
+    已经有参考、没写画面提示词、或已经在生成的跳过。"""
+    from sqlalchemy import func, select
+
+    from app.db.models import Project, ShotInput
+
+    active = {j.payload.get("target_key") for j in (await s.execute(
+        select(Job).where(Job.kind == "image", Job.status.in_(("queued", "running"))))).scalars().all()}
+    jobs, skipped = [], []
+    for sid in dict.fromkeys(shot_ids):
+        shot = await s.get(Shot, sid)
+        if shot is None:
+            continue
+        scene = await s.get(Scene, shot.scene_id)
+        project = await s.get(Project, scene.project_id) if scene else None
+        n = (await s.execute(select(func.count()).select_from(ShotInput).where(ShotInput.shot_id == sid))).scalar()
+        prompt = (shot.image_prompt or "").strip()
+        target = {"type": "shot", "shot_id": sid, "slot": "ref"}
+        if n:
+            reason = "已经有参考"
+        elif not prompt:
+            reason = "没写画面提示词"
+        elif target_key(target) in active:
+            reason = "正在生成"
+        else:
+            reason = ""
+        if reason:
+            skipped.append({"shot_id": sid, "name": shot.code, "reason": reason})
+            continue
+        jobs += await enqueue_images(s, registry, provider_id=provider_id, prompt=prompt,
+                                     project_id=project.id if project else None, target=target, count=1,
+                                     aspect=project.aspect if project else "16:9", auto_attach=True)
+    return jobs, skipped

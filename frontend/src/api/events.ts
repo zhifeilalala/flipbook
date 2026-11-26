@@ -44,7 +44,7 @@ export function useServerEvents(): boolean {
           else if (key === 'projects') qc.invalidateQueries({ queryKey: keys.projects });
           else if (key === 'scenes') qc.invalidateQueries({ queryKey: ['scenes'] });
           else if (key === 'images') qc.invalidateQueries({ queryKey: ['image-jobs'] });
-          else if (key === 'library') for (const k of ['assets', 'library-summary', 'library-needs', 'entities', 'shot-needs']) qc.invalidateQueries({ queryKey: [k] });
+          else if (key === 'library') for (const k of ['assets', 'library-summary', 'library-needs', 'entities', 'shot-needs', 'bare-shots', 'inputs']) qc.invalidateQueries({ queryKey: [k] });
           else qc.invalidateQueries({ queryKey: keys.takes(key) });
         }
         pending.clear();

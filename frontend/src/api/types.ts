@@ -339,6 +339,14 @@ export interface NeedItem {
   in_refs: boolean;
 }
 
+/** 没有参考、分镜里也没写角色场景的镜头 */
+export interface BareShot {
+  id: string;
+  code: string;
+  description: string;
+  has_prompt: boolean;
+}
+
 /** 待补清单的一行 */
 export interface NeedsRow {
   kind: EntityKind;

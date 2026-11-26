@@ -14,7 +14,7 @@ from app.api.deps import bad_request, get_session, get_state
 from app.api.schemas import AssetOut
 from app.db.models import Asset, Job
 from app.domain.generation import GenerationError
-from app.domain.imagegen import enqueue_images, fill_entities
+from app.domain.imagegen import enqueue_images, fill_entities, fill_shots
 from app.state import AppState
 
 router = APIRouter(tags=["images"])
@@ -98,6 +98,24 @@ async def fill(body: FillIn, s: AsyncSession = Depends(get_session), state: AppS
     try:
         jobs, skipped = await fill_entities(s, state.registry, provider_id=body.provider, project_id=body.project_id,
                                             entity_ids=body.entity_ids)
+    except GenerationError as e:
+        raise bad_request(str(e), "generation_rejected") from e
+    await s.commit()
+    for j in jobs:
+        state.bus.publish("job.created", job_id=j.id, kind="image", target_key=j.payload["target_key"])
+    return {"queued": len(jobs), "skipped": skipped}
+
+
+class FillShotsIn(BaseModel):
+    provider: str
+    shot_ids: list[str]
+
+
+@router.post("/images/fill-shots", status_code=202)
+async def fill_shot_refs(body: FillShotsIn, s: AsyncSession = Depends(get_session), state: AppState = Depends(get_state)):
+    """一键补参考：没有参考的镜头各按画面提示词出 1 张，完成后自动放进镜头参考图。"""
+    try:
+        jobs, skipped = await fill_shots(s, state.registry, provider_id=body.provider, shot_ids=body.shot_ids)
     except GenerationError as e:
         raise bad_request(str(e), "generation_rejected") from e
     await s.commit()

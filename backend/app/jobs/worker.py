@@ -218,8 +218,11 @@ class Worker:
                     s.add(Lineage(child_asset_id=a.id, parent_asset_id=it.get("asset_id"),
                                   parent_entity_id=it.get("entity_id"), role=slot))
         target = job.payload.get("target") or {}
-        if job.payload.get("auto_attach") and target.get("type") == "entity" and assets:
-            await self._attach(s, target["entity_id"], assets[0])
+        if job.payload.get("auto_attach") and assets:
+            if target.get("type") == "entity":
+                await self._attach(s, target["entity_id"], assets[0])
+            elif target.get("type") == "shot":
+                await self._attach_shot(s, target["shot_id"], target.get("slot") or "ref", assets[0])
         job.status, job.progress, job.error = "done", 1.0, None
         job.payload = {**job.payload, "output_asset_ids": [a.id for a in assets]}
 
@@ -233,6 +236,19 @@ class Worker:
         n = (await s.execute(select(func.count()).select_from(EntityAsset).where(EntityAsset.entity_id == e.id))).scalar()
         s.add(EntityAsset(entity_id=e.id, asset_id=asset.id, role="main" if n == 0 else "other", order=n))
         e.version += 1
+
+    async def _attach_shot(self, s: AsyncSession, shot_id: str, slot: str, asset) -> None:
+        """一键补参考：放进镜头的参考图（首帧 / 尾帧则替换原来的）。"""
+        from app.db.models import ShotInput
+
+        name = {"first": "first_frame", "last": "last_frame"}.get(slot, "reference")
+        rows = (await s.execute(select(ShotInput).where(ShotInput.shot_id == shot_id, ShotInput.step_kind == "video",
+                                                        ShotInput.slot == name))).scalars().all()
+        if name != "reference":
+            for r in rows:
+                await s.delete(r)
+            rows = []
+        s.add(ShotInput(shot_id=shot_id, step_kind="video", slot=name, asset_id=asset.id, order=len(rows)))
 
     def _fail(self, job: Job, take: Take | None, message: str, *, retryable: bool, detail: Any = None) -> None:
         job.attempts += 1

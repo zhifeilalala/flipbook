@@ -186,3 +186,44 @@ def test_fill_entities_auto_attach(tmp_path):
         await state.engine.dispose()
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="需要 ffmpeg")
+def test_fill_shots_auto_attach(tmp_path):
+    from sqlalchemy import select
+
+    from app.config import load_settings
+    from app.db.models import Project, Scene, Shot, ShotInput
+    from app.domain.imagegen import fill_shots
+    from app.state import build_state
+    from tests.test_e2e import write_config
+
+    async def run():
+        state = await build_state(load_settings(write_config(tmp_path)))
+        async with state.sessionmaker() as s:
+            p = Project(name="测试", aspect="9:16")
+            s.add(p)
+            await s.flush()
+            sc = Scene(project_id=p.id, code="1")
+            s.add(sc)
+            await s.flush()
+            a = Shot(scene_id=sc.id, code="S03", description="颜色晕开", image_prompt="低饱和的颜色缓慢流动")
+            b = Shot(scene_id=sc.id, code="S04", description="白字黑底")
+            s.add_all([a, b])
+            await s.flush()
+            jobs, skipped = await fill_shots(s, state.registry, provider_id="mock", shot_ids=[a.id, b.id])
+            assert len(jobs) == 1 and skipped[0]["reason"] == "没写画面提示词"
+            assert jobs[0].payload["params"]["aspect"] == "9:16"
+            await s.commit()
+            sid = a.id
+
+        await state.worker.run_until_idle(timeout=60)
+
+        async with state.sessionmaker() as s:
+            rows = (await s.execute(select(ShotInput).where(ShotInput.shot_id == sid))).scalars().all()
+            assert [(r.slot, r.step_kind) for r in rows] == [("reference", "video")]
+            jobs, skipped = await fill_shots(s, state.registry, provider_id="mock", shot_ids=[sid])
+            assert not jobs and skipped[0]["reason"] == "已经有参考"
+        await state.engine.dispose()
+
+    asyncio.run(run())

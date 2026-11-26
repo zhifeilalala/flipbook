@@ -141,6 +141,37 @@ async def get_entity(entity_id: str, s: AsyncSession = Depends(get_session), sta
     return (await _entity_out(s, state, [e]))[0]
 
 
+class EntityShot(BaseModel):
+    shot_id: str
+    project_id: str
+    code: str               # 0-1/S02
+    description: str = ""
+    in_refs: bool = False   # 镜头参考里放了它
+    named: bool = False     # 分镜里写到了它（出场角色 / 道具 / 这一场的场地）
+
+
+@router.get("/entities/{entity_id}/shots", response_model=list[EntityShot])
+async def entity_shots(entity_id: str, s: AsyncSession = Depends(get_session)):
+    """用到这个设定的镜头，按场次顺序；设定面板里点了跳过去。"""
+    e = await s.get(Entity, entity_id)
+    if e is None:
+        raise not_found("设定")
+    stmt = select(Shot, Scene).join(Scene, Scene.id == Shot.scene_id)
+    if e.project_id:
+        stmt = stmt.where(Scene.project_id == e.project_id)
+    ref_ids = set((await s.execute(select(ShotInput.shot_id).where(ShotInput.entity_id == entity_id))).scalars().all())
+    if not e.project_id:   # 全局设定：只看参考里用了它的镜头所在的那些
+        stmt = stmt.where(or_(Shot.id.in_(ref_ids), Scene.location_entity_id == entity_id))
+    out = []
+    for sh, sc in (await s.execute(stmt.order_by(Scene.order, Shot.order))).all():
+        named = (e.kind == "character" and e.name in (sh.characters or []))             or (e.kind == "prop" and e.name in (sh.props or []))             or (e.kind == "location" and sc.location_entity_id == entity_id)
+        in_refs = sh.id in ref_ids
+        if named or in_refs:
+            out.append(EntityShot(shot_id=sh.id, project_id=sc.project_id, code=f"{sc.code}/{sh.code}",
+                                  description=sh.description or "", in_refs=in_refs, named=named))
+    return out
+
+
 @router.patch("/entities/{entity_id}", response_model=EntityOut)
 async def update_entity(entity_id: str, body: EntityPatch, s: AsyncSession = Depends(get_session),
                         state: AppState = Depends(get_state)):
@@ -422,6 +453,35 @@ class NeedsRow(BaseModel):
     cover_url: str | None = None
     has_prompt: bool = False            # 写了设定图提示词，能一键生成（只有说明不算）
     shots: list[dict[str, str]] = Field(default_factory=list)   # [{id, code}]
+
+
+class BareShot(BaseModel):
+    id: str
+    code: str                 # 场号/镜头号
+    description: str = ""
+    has_prompt: bool = False  # 写了画面提示词，能一键生成
+
+
+@router.get("/library/bare-shots", response_model=list[BareShot])
+async def bare_shots(project_id: str, s: AsyncSession = Depends(get_session)):
+    """没有任何参考、分镜里也没写角色 / 场地 / 道具的镜头（空镜、字幕卡、抽象画面）。
+    它们不会出现在待补清单的设定里，但生成时同样没东西可参考。已经选定成片的不算。"""
+    from app.db.models import ShotInput
+
+    has_inputs = set((await s.execute(select(ShotInput.shot_id).distinct())).scalars().all())
+    rows = (await s.execute(
+        select(Shot, Scene).join(Scene, Scene.id == Shot.scene_id).where(Scene.project_id == project_id)
+        .order_by(Scene.order, Shot.order)
+    )).all()
+    out = []
+    for shot, scene in rows:
+        if shot.id in has_inputs or shot.selected_take_id:
+            continue
+        if shot.characters or shot.props or scene.location_entity_id:
+            continue   # 这些在待补清单里按设定补
+        out.append(BareShot(id=shot.id, code=f"{scene.code}/{shot.code}", description=shot.description,
+                            has_prompt=bool((shot.image_prompt or "").strip())))
+    return out
 
 
 @router.get("/library/needs", response_model=list[NeedsRow])

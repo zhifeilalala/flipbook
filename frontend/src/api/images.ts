@@ -72,3 +72,16 @@ export function useFillEntities() {
     },
   });
 }
+
+/** 一键补镜头参考：没有参考的镜头各按画面提示词出 1 张，完成后自动放进镜头参考图 */
+export function useFillShots() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { provider: string; shot_ids: string[] }) =>
+      api<{ queued: number; skipped: { shot_id: string; name: string; reason: string }[] }>('/images/fill-shots', { method: 'POST', json: body }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['image-jobs'] });
+      qc.invalidateQueries({ queryKey: ['jobs'] });
+    },
+  });
+}

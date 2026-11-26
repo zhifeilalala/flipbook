@@ -8,9 +8,9 @@ import {
 } from '../../api/hooks';
 import type { Provider, Scene, Shot, Take } from '../../api/types';
 import Dropdown, { Option } from '../../components/Dropdown';
-import { SLOT_NAMES } from '../../lib/format';
+import { LINK_NAMES, SLOT_NAMES } from '../../lib/format';
 import { platform } from '../../platform';
-import { imageCount, labelsOf, materialsOf, MODES, modeSupported, refCap, slotsFor, type Mode } from './materials';
+import { imageCount, labelsOf, materialsOf, MODES, modeSupported, refCap, slotsFor, tailRef, type Mode } from './materials';
 import PromptEditor from './PromptEditor';
 import RefPanel from './RefPanel';
 import ResizeHandle, { PROMPT_H, SIDE_PANEL, useRestorePanels, VResizeHandle } from '../../components/ResizeHandle';
@@ -94,6 +94,8 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
   const inputs = useShotInputs(shot.id);
   const materials = materialsOf(inputs.data ?? {});
   const labels = labelsOf(mode, materials, provider?.capabilities);
+  const ordered = scenes.flatMap((sc) => sc.shots);
+  const prev = ordered[ordered.findIndex((s) => s.id === shot.id) - 1];
 
   const list = takes.data ?? [];
   const [viewingId, setViewingId] = useState<string>();
@@ -177,6 +179,10 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
             <div style={{ fontSize: 18, fontWeight: 600 }}>{shot.description || '（没有描述）'}</div>
           </div>
         </div>
+
+        <LinkBar shot={shot} prev={prev} hasTail={!!tailRef(labels)} mode={mode}
+          onChange={(link) => updateShot.mutate({ id: shot.id, link: (link as Shot['link']) ?? null })}
+          onGoto={onGoto} />
 
         <Player take={viewing} shotCode={shot.code} providerName={providerName} currentProvider={provider}
           onSelect={onSelect} onRerun={onRerun} onJob={onJob}
@@ -339,6 +345,8 @@ function slotSummary(p: Provider): string {
 /** 分镜里带来的信息，生成时参考 */
 function ShotInfo({ shot }: { shot: Shot }) {
   const rows: [string, string][] = [];
+  if (shot.start_state) rows.push(['开始状态', shot.start_state]);
+  if (shot.end_state) rows.push(['结束状态', shot.end_state]);
   if (shot.characters?.length) rows.push(['出场', shot.characters.join('、')]);
   if (shot.dialogue?.length) rows.push(['台词', shot.dialogue.map((d) => (d.character ? `${d.character}：${d.line}` : d.line)).join('\n')]);
   if (shot.sfx) rows.push(['音效', shot.sfx]);
@@ -354,6 +362,42 @@ function ShotInfo({ shot }: { shot: Shot }) {
           <span className="small" style={{ whiteSpace: 'pre-line', lineHeight: 1.6 }}>{v}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** 和上一镜怎么接。要接戏（动作连续 / 换机位）但参考图里还没有上一镜的尾帧时，提醒去截 */
+function LinkBar({ shot, prev, hasTail, mode, onChange, onGoto }: {
+  shot: Shot;
+  prev: Shot | undefined;
+  hasTail: boolean;
+  mode: Mode;
+  onChange: (link: string | null) => void;
+  onGoto: (s: Shot) => void;
+}) {
+  if (!prev) return null;
+  const info = shot.link ? LINK_NAMES[shot.link] : undefined;
+  const missing = !!info?.needsTail && mode === 'reference' && !hasTail;
+  return (
+    <div className="row small" style={{ gap: 8, flexWrap: 'wrap', marginTop: -4 }}>
+      <Dropdown label={`接 ${prev.code}`} value={info?.label ?? '没标'} width={300}>
+        {(close) => (
+          <>
+            {Object.entries(LINK_NAMES).map(([id, l]) => (
+              <Option key={id} selected={shot.link === id} hint={l.hint} onClick={() => { onChange(id); close(); }}>{l.label}</Option>
+            ))}
+            <Option selected={!shot.link} onClick={() => { onChange(null); close(); }}>不标</Option>
+          </>
+        )}
+      </Dropdown>
+      {missing && (
+        <>
+          <span style={{ color: 'var(--warn)' }}>
+            参考图里还没有上一镜的尾帧。到 {prev.code} 截尾帧放进这一镜的参考图，或者自己传一张；提示词里用 @[上一镜尾帧] 指它。
+          </span>
+          <button className="btn sm" onClick={() => onGoto(prev)}>去 {prev.code} <ArrowRight size={14} /></button>
+        </>
+      )}
     </div>
   );
 }

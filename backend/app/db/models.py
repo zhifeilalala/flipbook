@@ -69,6 +69,11 @@ class Shot(TimestampMixin, Base):
     prompt: Mapped[str] = mapped_column(Text, default="")                  # 视频提示词
     image_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)  # 画面（首帧 / 关键帧图）提示词
     negative: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 和上一镜怎么接：continuous 动作连续 / match 同一时刻换机位 / cut 同场跳切 / new 换场或时间跳跃
+    # continuous、match 要把上一镜的尾帧放进参考图，提示词里写 @[上一镜尾帧]
+    link: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    start_state: Mapped[str | None] = mapped_column(Text, nullable=True)   # 开始时：谁在哪、朝向、手里拿什么、门窗车灯等状态
+    end_state: Mapped[str | None] = mapped_column(Text, nullable=True)     # 结束时这些变成什么样（下一镜的开始状态要和它一致）
     duration: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="pending")
     selected_take_id: Mapped[str | None] = mapped_column(String(36), nullable=True)

@@ -133,12 +133,25 @@ export function labelsOf(mode: Mode, m: Materials, caps?: Capabilities | null): 
   return out;
 }
 
+/** 接戏镜头的提示词里用 @[上一镜尾帧] 指上一镜结尾的画面（和后端 mentions.py 一致） */
+export const PREV_TAIL = '上一镜尾帧';
+
+/** 参考里的上一镜尾帧：叫「上一镜尾帧」的图优先，其次文件名以「尾帧」结尾的截帧（比如 6-5-S03_T1_尾帧.png） */
+export function tailRef(labels: Map<string, Label>): Label | undefined {
+  const all = [...labels.values()].filter((l) => l.ref.type === 'asset');
+  return all.find((l) => l.mention === PREV_TAIL) ?? all.find((l) => l.mention.endsWith('尾帧'));
+}
+
 /** 预览：把 @[名字] 换成发送时的叫法 */
 export function previewPrompt(prompt: string, labels: Map<string, Label>): string {
   const byName = new Map<string, string>();
   for (const { label, mention, ref } of labels.values()) {
     byName.set(mention, label);
     byName.set(ref.name, label);
+  }
+  if (!byName.has(PREV_TAIL)) {
+    const tail = tailRef(labels);
+    if (tail) byName.set(PREV_TAIL, tail.label);
   }
   return prompt.replace(/@\[([^\]\n]+)\]/g, (_, n: string) => byName.get(n.trim()) ?? n.trim());
 }

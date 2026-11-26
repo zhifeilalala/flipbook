@@ -100,3 +100,18 @@ def test_styles_parse():
                                                 {"description": "y", "styles": None}]}]})
     assert doc.styles[0].image_prompt == "黑底白字"
     assert doc.scenes[0].shots[0].styles == ["字幕卡·白字黑底"] and doc.scenes[0].shots[1].styles == []
+
+
+def test_link_and_states_parse():
+    doc = parse_shotlist({"scenes": [{"shots": [
+        {"description": "敲门", "link": "new", "end_state": "小北站在门外，门关着"},
+        {"description": "开门", "link": "Continuous", "start_state": "小北站在门外，门关着"},
+        {"description": "门内", "link": "同一时刻换机位"},
+        {"description": "空", "link": ""},
+    ]}]})
+    shots = doc.scenes[0].shots
+    assert [s.link for s in shots] == ["new", "continuous", "match", None]
+    assert shots[1].start_state == shots[0].end_state
+    with pytest.raises(ShotlistError) as e:
+        parse_shotlist({"scenes": [{"shots": [{"description": "x", "link": "fade"}]}]})
+    assert "第 1 个镜头" in str(e.value) and "只能是" in str(e.value)

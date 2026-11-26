@@ -7,6 +7,7 @@ from pathlib import PurePath
 from app.providers.base import Capabilities
 
 POOLED = ("character", "location", "style")
+PREV_TAIL = "上一镜尾帧"   # 接戏镜头的提示词里用 @[上一镜尾帧] 指上一镜结尾的画面
 
 
 def normalize_slots(snap: dict[str, list], caps: Capabilities) -> dict[str, list]:
@@ -50,6 +51,16 @@ def mention_labels(snap: dict[str, list[dict]]) -> dict[str, str]:
                 group.setdefault(ent, []).append(label)
     for ent, ls in group.items():
         labels.setdefault(ent, "、".join(ls))
+    # @[上一镜尾帧]：没有叫这个名字的图时，指向参考图里从成片截的尾帧（文件名以「_尾帧」结尾，比如 6-5-S03_T1_尾帧.png）
+    if PREV_TAIL not in labels:
+        for slot in order:
+            if slot in ("audio", "motion"):
+                continue
+            hit = next((it for it in snap.get(slot, []) if PurePath(it.get("name") or "").stem.endswith("尾帧")), None)
+            if hit:
+                stem = PurePath(hit["name"]).stem
+                labels[PREV_TAIL] = labels.get(hit["name"]) or labels.get(stem, PREV_TAIL)
+                break
     return labels
 
 

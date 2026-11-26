@@ -74,6 +74,9 @@ class ShotUpdate(BaseModel):
     characters: list[str] | None = None
     props: list[str] | None = None
     styles: list[str] | None = None
+    link: str | None = None          # 传 "" 清掉
+    start_state: str | None = None
+    end_state: str | None = None
     status: str | None = None
 
 
@@ -97,6 +100,9 @@ class ShotOut(ORM):
     characters: list[Any] | None = None
     props: list[Any] | None = None
     styles: list[Any] | None = None
+    link: str | None = None
+    start_state: str | None = None
+    end_state: str | None = None
     status: str
     selected_take_id: str | None
     selected_url: str | None = None      # 选定 Take 的视频地址，列表缩略和胶片条用

@@ -16,6 +16,17 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 FORMAT = "flipbook.shotlist/1"
 
+# 镜头和上一镜的接法。continuous / match 需要上一镜的尾帧当参考图（提示词里写 @[上一镜尾帧]）
+LINKS = {
+    "continuous": "动作连续",
+    "match": "同一时刻换机位",
+    "cut": "同场跳切",
+    "new": "换场",
+}
+LINK_ALIASES = {v: k for k, v in LINKS.items()} | {
+    "连续": "continuous", "接上": "continuous", "换机位": "match", "跳切": "cut", "新场景": "new",
+}
+
 
 class _M(BaseModel):
     model_config = ConfigDict(extra="ignore")   # 外部 AI 多写的字段直接忽略
@@ -39,6 +50,20 @@ class ShotIn(_M):
     prompt: str | None = None                # 视频提示词
     image_prompt: str | None = None          # 画面（首帧 / 关键帧图）提示词
     negative: str | None = None
+    link: Literal["continuous", "match", "cut", "new"] | None = None   # 和上一镜怎么接，见 LINKS
+    start_state: str | None = None           # 开始状态：谁在哪、朝向、手里拿什么、门窗等
+    end_state: str | None = None             # 结束状态：下一镜的开始状态要和它对上
+
+    @field_validator("link", mode="before")
+    @classmethod
+    def _link(cls, v: Any) -> Any:
+        # 容忍大小写、空串和中文写法
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if isinstance(v, str):
+            s = v.strip().lower()
+            return LINK_ALIASES.get(s, s)
+        return v
 
     @field_validator("camera", "sfx", mode="before")
     @classmethod
@@ -172,6 +197,8 @@ def _msg(err: dict) -> str:
         return "缺少这个字段"
     if t in ("string_too_short", "too_short"):
         return "不能为空"
+    if t == "literal_error":
+        return f"只能是 {(err.get('ctx') or {}).get('expected', '')}"
     if t.endswith("_type") or t.endswith("_parsing"):
         return f"类型不对（{err.get('msg')}）"
     return err.get("msg", "格式不对")
@@ -306,6 +333,12 @@ async def apply_shotlist(session, storage, doc: Shotlist, *, project_id: str | N
                 shot.prompt = sh_in.prompt
             if sh_in.negative is not None:
                 shot.negative = sh_in.negative
+            if "link" in fields:
+                shot.link = sh_in.link
+            if sh_in.start_state is not None:
+                shot.start_state = sh_in.start_state or None
+            if sh_in.end_state is not None:
+                shot.end_state = sh_in.end_state or None
         await session.flush()
 
     # 原始分镜存一份，导出时放进 01_剧本/shotlist.json

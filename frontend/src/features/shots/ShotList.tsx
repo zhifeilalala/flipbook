@@ -5,7 +5,7 @@ import { posterUrl } from '../../api/client';
 import { useCreateShot, useUpdateProject } from '../../api/hooks';
 import type { Project, Scene, Shot } from '../../api/types';
 import Dialog from '../../components/Dialog';
-import { STATUS_NAMES } from '../../lib/format';
+import { LINK_NAMES, STATUS_NAMES } from '../../lib/format';
 import ImportDialog from '../home/ImportDialog';
 import ResizeHandle, { LIST_PANEL } from '../../components/ResizeHandle';
 
@@ -106,6 +106,9 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
                     <span className={`dot ${statusDot(s.status)}`} style={{ width: 6, height: 6 }} />
                     <span className="tiny dim" style={{ fontWeight: 400, color: s.status === 'failed' ? 'var(--err)' : undefined }}>{STATUS_NAMES[s.status] ?? s.status}</span>
                     {!s.prompt?.trim() && <span className="tiny" style={{ fontWeight: 400, color: 'var(--warn)' }}>· 缺提示词</span>}
+                    {s.link && LINK_NAMES[s.link]?.needsTail && (
+                      <span className="tiny dim" style={{ fontWeight: 400 }} title={`和上一镜：${LINK_NAMES[s.link].label}`}>· 接上一镜</span>
+                    )}
                   </div>
                   <div className="small dim ellipsis">{s.description || '（没有描述）'}</div>
                 </div>

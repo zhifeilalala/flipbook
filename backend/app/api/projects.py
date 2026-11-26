@@ -343,7 +343,15 @@ async def update_shot(shot_id: str, body: ShotUpdate, s: AsyncSession = Depends(
     shot = await s.get(Shot, shot_id)
     if shot is None:
         raise not_found("镜头")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    from app.importers.shotlist import LINKS
+
+    data = body.model_dump(exclude_unset=True)
+    for k in ("link", "start_state", "end_state"):
+        if k in data and not (data[k] or "").strip():
+            data[k] = None
+    if data.get("link") and data["link"] not in LINKS:
+        raise bad_request(f"接法只能是 {', '.join(LINKS)}")
+    for k, v in data.items():
         setattr(shot, k, v)
     await s.commit()
     return shot

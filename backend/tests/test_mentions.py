@@ -27,3 +27,11 @@ def test_entity_mentions():
     snap = {"reference": [{"name": "a.png", "entity_name": "博士"}, {"name": "b.png", "entity_name": "博士"},
                           {"name": "c.png"}]}
     assert resolve_mentions("@[博士] 和 @[c]", snap) == "图1、图2 和 图3"
+
+
+def test_prev_tail_mention():
+    snap = {"reference": [item("博士.png"), item("6-5-S03_T1_尾帧.png")]}
+    assert resolve_mentions("@[上一镜尾帧] 里的位置不变，@[博士]", snap) == "图2 里的位置不变，图1"
+    own = {"reference": [item("x_尾帧.png"), item("上一镜尾帧.png")]}
+    assert resolve_mentions("@[上一镜尾帧]", own) == "图2"      # 自己传的同名图优先
+    assert resolve_mentions("@[上一镜尾帧]", {"reference": [item("a.png")]}) == "上一镜尾帧"

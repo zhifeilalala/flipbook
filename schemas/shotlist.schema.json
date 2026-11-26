@@ -223,6 +223,48 @@
           ],
           "default": null,
           "title": "Negative"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "enum": [
+                "continuous",
+                "match",
+                "cut",
+                "new"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link"
+        },
+        "start_state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start State"
+        },
+        "end_state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End State"
         }
       },
       "title": "ShotIn",

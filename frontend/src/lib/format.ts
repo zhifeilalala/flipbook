@@ -40,6 +40,14 @@ export const SLOT_NAMES: Record<string, string> = {
   audio: '音频',
 };
 
+/** 镜头和上一镜的接法；continuous / match 要把上一镜的尾帧放进参考图 */
+export const LINK_NAMES: Record<string, { label: string; hint: string; needsTail: boolean }> = {
+  continuous: { label: '动作连续', hint: '同一个动作接着拍，人物位置、方向、光线都接上一镜结尾', needsTail: true },
+  match: { label: '同一时刻换机位', hint: '同一瞬间换个角度拍，人物关系和位置照上一镜结尾', needsTail: true },
+  cut: { label: '同场跳切', hint: '同一场景，时间略跳，只沿用场景和人物设定', needsTail: false },
+  new: { label: '换场', hint: '新场景或时间跳跃，不接上一镜', needsTail: false },
+};
+
 export const STATUS_NAMES: Record<string, string> = {
   pending: '待生成',
   queued: '排队中',

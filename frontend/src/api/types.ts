@@ -19,6 +19,8 @@ export interface Dialogue {
   line: string;
 }
 
+export type ShotLink = 'continuous' | 'match' | 'cut' | 'new';
+
 export interface Shot {
   id: string;
   scene_id: string;
@@ -35,6 +37,10 @@ export interface Shot {
   props?: string[] | null;
   styles?: string[] | null;     // 风格 / 版式设定名（字幕卡、抽象画面…）
   image_prompt?: string | null;
+  /** 和上一镜怎么接：continuous 动作连续 / match 同一时刻换机位 / cut 同场跳切 / new 换场 */
+  link?: ShotLink | null;
+  start_state?: string | null;   // 开始时谁在哪、朝向、门窗等状态
+  end_state?: string | null;     // 结束时的状态，下一镜要接着它
   status: string;
   selected_take_id: string | null;
   selected_url: string | null;

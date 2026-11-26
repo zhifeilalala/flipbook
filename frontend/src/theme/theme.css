@@ -290,7 +290,7 @@ textarea.field { height: auto; padding: 10px 14px; line-height: 1.6; resize: ver
 .lib-card.on { outline: 2px solid var(--acc); outline-offset: -2px; }
 .lib-card > div { padding: 0 4px; }
 .lib-card > div:first-child { padding: 0; }
-.lib-detail { flex: 0 0 340px; gap: 14px; padding: 16px; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+.lib-detail { flex: 0 0 380px; gap: 14px; padding: 16px; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 @media (max-width: 1100px) {
   .app > main.lib { flex-wrap: wrap; }
   .lib-cats { position: static; flex: 1 1 100%; width: auto; max-height: none; flex-direction: row; flex-wrap: wrap; align-items: center; }
@@ -466,3 +466,31 @@ main.cut .seg button { padding: 0 12px; white-space: nowrap; }
 .set-main { opacity: 0; transition: opacity .12s; cursor: pointer; }
 .zoomable:hover + .set-main, .set-main:hover, .set-main:focus-visible, div:hover > .set-main { opacity: 1; }
 @media (hover: none) { .set-main { opacity: .9; } }
+
+/* 设定面板：图在上、提示词在中、用到的镜头在下 */
+.ent-name { min-width: 0; height: 40px; padding: 0 10px; margin-left: -10px; border-radius: 10px; font-size: 20px; font-weight: 600;
+  background: transparent; border: 0; outline: none; color: var(--tx); }
+.ent-name:hover, .ent-name:focus { background: var(--in); }
+.ent-more { position: relative; flex: none; }
+.ent-main { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: var(--in); flex: none; }
+.ent-main img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.ent-main.empty { align-items: center; justify-content: center; gap: 6px; color: var(--dim); }
+.ent-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.ent-thumb { position: relative; min-width: 0; }
+.ent-thumb .ent-more { position: absolute; right: 3px; top: 3px; opacity: 0; transition: opacity .12s; }
+.ent-thumb:hover .ent-more, .ent-thumb .ent-more:focus-within { opacity: 1; }
+@media (hover: none) { .ent-thumb .ent-more { opacity: .9; } }
+.ent-thumb.add { aspect-ratio: 1; border-radius: 8px; border: 1px dashed var(--line); color: var(--dim); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 2px; }
+.ent-thumb.add:hover { color: var(--tx); background: var(--in); }
+.ent-prompt { width: 100%; resize: vertical; line-height: 1.7; field-sizing: content; min-height: 6.5em; max-height: 45vh; }
+.ent-desc > summary { cursor: pointer; list-style: none; padding: 2px 0; }
+.ent-desc > summary::before { content: '▸ '; }
+.ent-desc[open] > summary::before { content: '▾ '; }
+.ent-desc[open] > summary { margin-bottom: 6px; }
+.ent-shot { cursor: pointer; height: 28px; }
+.ent-shot:hover { background: var(--accs); color: var(--acc); }
+/* 设定面板内容超过一屏时整块滚动，里面的东西不要被压扁 */
+.lib-detail > * { flex-shrink: 0; }
+.ent-menu { z-index: 200; max-height: min(420px, calc(100vh - 16px)); }
+.ent-thumb.has-menu .ent-more { opacity: 1; }

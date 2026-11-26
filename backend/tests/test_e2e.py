@@ -285,6 +285,15 @@ def test_edit_shot_needs(tmp_path, monkeypatch):
         assert c.patch(f"/api/v1/scenes/{shot['scene_id']}", json={"location_entity_id": loc["id"]}).status_code == 200
         needs = c.get(f"/api/v1/shots/{shot['id']}/needs").json()
         assert ("location", "旧木桌") in {(n["kind"], n["name"]) for n in needs}
+        # 设定面板里「用到它的镜头」：场地按场、角色按名字
+        used = c.get(f"/api/v1/entities/{loc['id']}/shots").json()
+        assert [(u["code"], u["named"], u["in_refs"]) for u in used] == [(f"1/{shot['code']}", True, False)]
+        hero = c.post("/api/v1/entities", json={"kind": "character", "name": "博士", "project_id": p["id"]}).json()
+        assert [u["shot_id"] for u in c.get(f"/api/v1/entities/{hero['id']}/shots").json()] == [shot["id"]]
+        # 卡片上的「N 个镜头」跟列表一致：参考里也放了它，同一个镜头不重复算
+        c.put(f"/api/v1/shots/{shot['id']}/inputs", json={"step_kind": "video", "slots": {"reference": [f"entity:{hero['id']}"]}})
+        assert c.get(f"/api/v1/entities/{hero['id']}").json()["shot_count"] == 1
+        assert c.get(f"/api/v1/entities/{loc['id']}").json()["shot_count"] == 1
         assert c.patch(f"/api/v1/scenes/{shot['scene_id']}", json={"location_entity_id": "nope"}).status_code == 404
 
         c.patch(f"/api/v1/shots/{shot['id']}", json={"props": []})

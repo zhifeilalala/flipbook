@@ -77,28 +77,48 @@ async def _entity_out(s: AsyncSession, state: AppState, entities: list[Entity]) 
     imgs: dict[str, list[EntityImage]] = {}
     for ea, a in rows:
         imgs.setdefault(ea.entity_id, []).append(EntityImage(asset=asset_out(a, state), role=ea.role, order=ea.order))
-    used = dict((await s.execute(
-        select(ShotInput.entity_id, func.count(func.distinct(ShotInput.shot_id)))
-        .where(ShotInput.entity_id.in_(ids)).group_by(ShotInput.entity_id)
-    )).all())
+    refs: dict[str, set[str]] = {}
+    for eid, sid in (await s.execute(select(ShotInput.entity_id, ShotInput.shot_id).where(ShotInput.entity_id.in_(ids)))).all():
+        refs.setdefault(eid, set()).add(sid)
+    named = await _named_shots(s, entities)
     out = []
     for e in entities:
         o = EntityOut.model_validate(e, from_attributes=True)
         o.images = imgs.get(e.id, [])
         o.cover_url = o.images[0].asset.thumb_url if o.images else None
-        o.shot_count = used.get(e.id, 0) + await _named_in_shots(s, e)
+        # 参考里放了它 + 分镜里写到它，同一个镜头只算一次（跟设定面板里列出来的一致）
+        o.shot_count = len(refs.get(e.id, set()) | named.get(e.id, set()))
         out.append(o)
     return out
 
 
-async def _named_in_shots(s: AsyncSession, e: Entity) -> int:
-    """分镜导入时镜头里写了出场角色的名字；按名字数一下（只数角色）。"""
-    if e.kind != "character":
-        return 0
-    stmt = select(Shot.characters).join(Scene, Scene.id == Shot.scene_id)
-    if e.project_id:
-        stmt = stmt.where(Scene.project_id == e.project_id)
-    return sum(1 for (chars,) in (await s.execute(stmt)).all() if chars and e.name in chars)
+def _is_named(e: Entity, shot: Shot, location_id: str | None) -> bool:
+    """分镜里写到了这个设定：角色 / 道具 / 风格按名字，场地看这一场挂的是不是它。"""
+    return (e.kind == "character" and e.name in (shot.characters or [])) \
+        or (e.kind == "prop" and e.name in (shot.props or [])) \
+        or (e.kind == "style" and e.name in (shot.styles or [])) \
+        or (e.kind == "location" and location_id == e.id)
+
+
+async def _named_shots(s: AsyncSession, entities: list[Entity]) -> dict[str, set[str]]:
+    """每个设定在分镜里被写到的镜头 id。只看设定所在项目的镜头；全局设定只认场地。"""
+    pids = {e.project_id for e in entities if e.project_id}
+    loc_ids = [e.id for e in entities if e.kind == "location"]
+    if not pids and not loc_ids:
+        return {}
+    cond = Scene.project_id.in_(pids)
+    if loc_ids:
+        cond = or_(cond, Scene.location_entity_id.in_(loc_ids))
+    rows = (await s.execute(select(Shot, Scene.location_entity_id, Scene.project_id)
+                            .join(Scene, Scene.id == Shot.scene_id).where(cond))).all()
+    out: dict[str, set[str]] = {}
+    for e in entities:
+        for sh, loc, pid in rows:
+            if (e.project_id and pid != e.project_id) or (not e.project_id and e.kind != "location"):
+                continue
+            if _is_named(e, sh, loc):
+                out.setdefault(e.id, set()).add(sh.id)
+    return out
 
 
 @router.get("/entities", response_model=list[EntityOut])
@@ -164,7 +184,7 @@ async def entity_shots(entity_id: str, s: AsyncSession = Depends(get_session)):
         stmt = stmt.where(or_(Shot.id.in_(ref_ids), Scene.location_entity_id == entity_id))
     out = []
     for sh, sc in (await s.execute(stmt.order_by(Scene.order, Shot.order))).all():
-        named = (e.kind == "character" and e.name in (sh.characters or []))             or (e.kind == "prop" and e.name in (sh.props or []))             or (e.kind == "style" and e.name in (sh.styles or []))             or (e.kind == "location" and sc.location_entity_id == entity_id)
+        named = _is_named(e, sh, sc.location_entity_id)
         in_refs = sh.id in ref_ids
         if named or in_refs:
             out.append(EntityShot(shot_id=sh.id, project_id=sc.project_id, code=f"{sc.code}/{sh.code}",

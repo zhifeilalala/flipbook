@@ -1,11 +1,13 @@
-import { Copy, Globe2, Info, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Check, Copy, Globe2, ImageOff, Info, Maximize2, MoreHorizontal, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../../api/client';
+import { api, mediaUrl } from '../../api/client';
 import { useDeleteEntity, useSaveEntity, useSetEntityImages } from '../../api/library';
 import type { Entity, EntityImage, EntityKind } from '../../api/types';
 import Dialog from '../../components/Dialog';
-import Dropdown, { Option } from '../../components/Dropdown';
+import { Option } from '../../components/Dropdown';
 import MediaThumb from '../../components/MediaThumb';
 import { openViewer, viewItem } from '../../components/Viewer';
 import { copyText } from '../home/shotlistPrompts';
@@ -24,6 +26,11 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
   onOpenAsset: (assetId: string) => void;
 }) {
   const q = useQuery({ queryKey: ['entities', 'one', id], queryFn: () => api<Entity>(`/entities/${id}`) });
+  const shots = useQuery({
+    queryKey: ['entity-shots', id],
+    queryFn: () => api<{ shot_id: string; project_id: string; code: string; description: string; in_refs: boolean; named: boolean }[]>(`/entities/${id}/shots`),
+  });
+  const navigate = useNavigate();
   const save = useSaveEntity();
   const setImages = useSetEntityImages();
   const del = useDeleteEntity();
@@ -79,112 +86,137 @@ export default function EntityDetailPanel({ id, projectId, onClose, onOpenAsset 
     writeImages(xs);
   };
 
+  const main = e.images[0];
+  const others = e.images.slice(1);
+  const canGen = !!sheet.trim();
+
   return (
     <>
-      <div className="row">
-        <span className="label grow">{KIND_NAMES[e.kind]}设定 · v{e.version}</span>
+      {/* 名字 + 不常用的放进 ⋯ */}
+      <div className="row" style={{ gap: 4 }}>
+        <input className="ent-name grow" value={name} onChange={(ev) => setName(ev.target.value)} aria-label="名称"
+          title={`提示词里写 @${e.name} 引用它`}
+          onBlur={() => name.trim() && name !== e.name && patch({ name })}
+          onKeyDown={(ev) => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur(); }} />
+        <MoreMenu>
+          {(close) => (
+            <>
+              <div className="label" style={{ padding: '6px 10px 4px' }}>类型</div>
+              <div className="option-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                {(['character', 'location', 'prop', 'style'] as EntityKind[]).map((k) => (
+                  <Option key={k} selected={k === e.kind} onClick={() => { patch({ kind: k }); close(); }}>{KIND_NAMES[k]}</Option>
+                ))}
+              </div>
+              {e.project_id ? (
+                <Option onClick={() => { patch({ move_scope: true, project_id: null }); close(); }} hint="所有项目都能用">
+                  <Globe2 size={14} style={{ verticalAlign: -2 }} /> 设为全局
+                </Option>
+              ) : (
+                <Option disabled={!projectId} onClick={() => { patch({ move_scope: true, project_id: projectId }); close(); }}>移到当前项目</Option>
+              )}
+              <Option onClick={() => { setConfirmDel(true); close(); }}>
+                <span style={{ color: 'var(--err)' }}><Trash2 size={14} style={{ verticalAlign: -2 }} /> 删除设定</span>
+              </Option>
+            </>
+          )}
+        </MoreMenu>
         <button className="icon-btn" aria-label="关闭详情" onClick={onClose}><X size={16} /></button>
       </div>
-
-      <input className="field" value={name} onChange={(ev) => setName(ev.target.value)} aria-label="名称"
-        onBlur={() => name.trim() && name !== e.name && patch({ name })} style={{ fontSize: 18, fontWeight: 600 }} />
-      <div className="tiny dim" style={{ marginTop: -8, lineHeight: 1.6 }}>
-        提示词里写 <b>@{e.name}</b>；分镜里写到同名的角色、场景、道具，镜头里会提示带入。
+      <div className="tiny dim" style={{ marginTop: -10 }}>
+        {KIND_NAMES[e.kind]}{e.project_id ? '' : ' · 全局'} · 提示词里写 <b>@{e.name}</b> 引用
       </div>
 
-      <div className="row" style={{ gap: 8 }}>
-        <Dropdown value={KIND_NAMES[e.kind]} width={180}>
-          {(close) => (['character', 'location', 'style', 'prop'] as EntityKind[]).map((k) => (
-            <Option key={k} selected={k === e.kind} onClick={() => { patch({ kind: k }); close(); }}>{KIND_NAMES[k]}</Option>
-          ))}
-        </Dropdown>
-        {e.project_id ? (
-          <button className="btn ghost" onClick={() => patch({ move_scope: true, project_id: null })} title="所有项目都能用">
-            <Globe2 size={16} /> 设为全局
-          </button>
-        ) : (
-          <button className="btn ghost" disabled={!projectId} onClick={() => patch({ move_scope: true, project_id: projectId })}>
-            移到当前项目
-          </button>
-        )}
-      </div>
-
-      <textarea className="field" rows={3} value={desc} placeholder="说明（可选）：外形、性格、服装要点…" aria-label="说明"
-        onChange={(ev) => setDesc(ev.target.value)} onBlur={() => desc !== e.description && patch({ description: desc })}
-        style={{ resize: 'vertical', lineHeight: 1.6 }} />
-
-      <div className="row">
-        <span className="label grow">{SHEET_LABEL[e.kind]}提示词</span>
-        <button className="btn ghost" style={{ height: 28, padding: '0 10px', fontSize: 13 }} disabled={!sheet.trim()}
-          onClick={() => copyText(sheet).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); })}>
-          <Copy size={13} /> {copied ? '已复制' : '复制'}
+      {/* 主图：整宽，点开看大图 */}
+      {main ? (
+        <button className="zoomable ent-main" onClick={() => view(0)} title={`点击看大图\n${main.asset.name}`}>
+          <img src={mediaUrl(main.asset.url)} alt={main.asset.name} />
+          <span className="over-chip" style={{ position: 'absolute', left: 8, top: 8 }}><Star size={10} /> 主图</span>
+          <span className="zoom-btn"><Maximize2 size={14} /></span>
         </button>
-        <button className="btn ghost" style={{ height: 28, padding: '0 10px', fontSize: 13, color: sheet.trim() ? 'var(--acc)' : undefined }}
-          onClick={() => setGenerating(true)} disabled={!sheet.trim()}
-          title={sheet.trim() ? '用出图模型按这段提示词生成设定图，挑好的用上' : `先在下面写好${SHEET_LABEL[e.kind]}提示词，再 AI 出图`}>
-          <Sparkles size={13} /> AI 生成
-        </button>
-      </div>
-      <textarea className="field" rows={4} value={sheet} aria-label="设定图提示词"
-        placeholder="写好后点上面的「AI 生成」出图，或复制到外部工具生成、用下面的「加图」放进来。导入分镜时 AI 会一起写好。"
-        onChange={(ev) => setSheet(ev.target.value)} onBlur={() => sheet !== (e.image_prompt ?? '') && patch({ image_prompt: sheet })}
-        style={{ resize: 'vertical', lineHeight: 1.6 }} />
+      ) : (
+        <div className="ent-main empty col">
+          <ImageOff size={22} />
+          <span className="small">还没有设定图</span>
+        </div>
+      )}
 
-      <div className="row">
-        <span className="label grow" title="镜头里引用这个设定时，这些图都会作为参考发给模型。第一张是主图，也当封面。">
-          设定图 {e.images.length} 张 · 第一张是主图，拖动排序
-        </span>
-        <button className="btn ghost" style={{ height: 30, padding: '0 10px', fontSize: 13 }} onClick={() => setPicking(true)}>
-          <Plus size={14} /> 加图
-        </button>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-        {e.images.map((img, i) => (
-          <div key={img.asset.id} className="col" style={{ gap: 4 }} draggable onDragStart={() => setDrag(img.asset.id)}
+      {/* 其它角度图 + 加图 */}
+      <div className="ent-strip">
+        {others.map((img, k) => (
+          <div key={img.asset.id} className="ent-thumb" draggable onDragStart={() => setDrag(img.asset.id)}
             onDragOver={(ev) => ev.preventDefault()} onDrop={() => onDrop(img.asset.id)}>
-            <div style={{ position: 'relative', cursor: 'grab' }}>
-              <button className="zoomable" onClick={() => view(i)} title={`点击看大图
-${img.asset.name}`}>
-                <MediaThumb kind="image" url={img.asset.thumb_url} alt={img.asset.name} rounded={10} />
-              </button>
-              {i === 0
-                ? <span className="over-chip" style={{ position: 'absolute', left: 6, top: 6 }}><Star size={10} /> 主图</span>
-                : <button className="over-chip set-main" style={{ position: 'absolute', left: 6, top: 6 }} onClick={() => makeMain(img.asset.id)}
-                    title="挪到第一位当主图">设为主图</button>}
-              <button className="icon-btn" aria-label={`从设定里移除 ${img.asset.name}`}
-                onClick={() => writeImages(e.images.filter((x) => x.asset.id !== img.asset.id))}
-                style={{ position: 'absolute', right: 4, top: 4, width: 22, height: 22, background: 'var(--chip-bg)', color: '#fff' }}>
-                <X size={12} />
-              </button>
-            </div>
-            <Dropdown value={ROLE_NAMES[img.role] ?? img.role} width={200}>
+            <button className="zoomable" onClick={() => view(k + 1)} title={`${ROLE_NAMES[img.role] ?? img.role} · 点击看大图`}>
+              <MediaThumb kind="image" url={img.asset.thumb_url} alt={img.asset.name} ratio="1" rounded={8} />
+            </button>
+            <MoreMenu small>
               {(close) => (
-                <div className="option-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
-                  {Object.entries(ROLE_NAMES).map(([k, v]) => (
-                    <Option key={k} selected={k === img.role} onClick={() => {
-                      writeImages(e.images.map((x) => (x.asset.id === img.asset.id ? { ...x, role: k } : x)));
-                      close();
-                    }}>{v}</Option>
-                  ))}
-                </div>
+                <>
+                  <Option onClick={() => { makeMain(img.asset.id); close(); }}><Star size={13} style={{ verticalAlign: -2 }} /> 设为主图</Option>
+                  <div className="label" style={{ padding: '6px 10px 4px' }}>标签</div>
+                  <div className="option-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                    {Object.entries(ROLE_NAMES).filter(([k2]) => k2 !== 'main').map(([k2, v]) => (
+                      <Option key={k2} selected={k2 === img.role} onClick={() => {
+                        writeImages(e.images.map((x) => (x.asset.id === img.asset.id ? { ...x, role: k2 } : x)));
+                        close();
+                      }}>{v}</Option>
+                    ))}
+                  </div>
+                  <Option onClick={() => { writeImages(e.images.filter((x) => x.asset.id !== img.asset.id)); close(); }}>
+                    <span style={{ color: 'var(--err)' }}>从设定里移除</span>
+                  </Option>
+                </>
               )}
-            </Dropdown>
+            </MoreMenu>
           </div>
         ))}
-        {e.images.length === 0 && (
-          <button onClick={() => setPicking(true)} className="col"
-            style={{ gridColumn: '1 / -1', padding: 24, borderRadius: 12, border: '1px dashed var(--line)', color: 'var(--dim)', alignItems: 'center', gap: 6 }}>
-            <Plus size={18} /><span className="small">加图：三视图、不同角度、表情…</span>
+        <button className="ent-thumb add" onClick={() => setPicking(true)} title="从素材库加图：三视图、不同角度、表情…">
+          <Plus size={16} /><span className="tiny">加图</span>
+        </button>
+      </div>
+      <button className="btn primary" style={{ justifyContent: 'center' }} onClick={() => setGenerating(true)} disabled={!canGen}
+        title={canGen ? '按下面的提示词出图，挑一张用上' : `先在下面写好${SHEET_LABEL[e.kind]}提示词`}>
+        <Sparkles size={16} /> AI 出图{canGen ? '' : `（先写${SHEET_LABEL[e.kind]}提示词）`}
+      </button>
+
+      {/* 提示词：随内容变高 */}
+      <div className="col" style={{ gap: 6 }}>
+        <div className="row">
+          <span className="label grow">{SHEET_LABEL[e.kind]}提示词</span>
+          <button className="icon-btn" style={{ width: 28, height: 28 }} disabled={!sheet.trim()} aria-label="复制提示词"
+            title={copied ? '已复制' : '复制，拿去外部工具出图'}
+            onClick={() => copyText(sheet).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); })}>
+            {copied ? <Check size={14} /> : <Copy size={14} />}
           </button>
-        )}
+        </div>
+        <textarea className="field ent-prompt" value={sheet} aria-label="设定图提示词"
+          placeholder="出设定图用的完整描述。导入分镜时 AI 会一起写好；也可以自己写。"
+          onChange={(ev) => setSheet(ev.target.value)} onBlur={() => sheet !== (e.image_prompt ?? '') && patch({ image_prompt: sheet })} />
       </div>
 
-      <div className="small dim">{e.shot_count ? `${e.shot_count} 个镜头用到了它` : '还没有镜头用它'}</div>
-      {error && <div className="error-box">{error}</div>}
+      {/* 说明：平时收起 */}
+      <details className="ent-desc">
+        <summary className="label">说明{e.description ? '' : '（空）'}</summary>
+        <textarea className="field ent-prompt" value={desc} placeholder="外形、性格、服装要点…" aria-label="说明"
+          onChange={(ev) => setDesc(ev.target.value)} onBlur={() => desc !== e.description && patch({ description: desc })} />
+      </details>
 
-      <button className="btn ghost" style={{ color: 'var(--err)', alignSelf: 'flex-start' }} onClick={() => setConfirmDel(true)}>
-        <Trash2 size={16} /> 删除设定
-      </button>
+      {/* 用到它的镜头 */}
+      <div className="col" style={{ gap: 6 }}>
+        <span className="label">用到它的镜头{shots.data ? ` · ${shots.data.length}` : ''}</span>
+        {shots.data?.length ? (
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {shots.data.map((u) => (
+              <button key={u.shot_id} className="chip ent-shot" onClick={() => navigate(`/projects/${u.project_id}?shot=${u.shot_id}`)}
+                title={`${u.description}\n${u.in_refs ? '参考里放了它' : '分镜里写到了它'} · 点击去这个镜头`}>
+                {u.code}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="small dim">{shots.isLoading ? '…' : '还没有镜头用它'}</span>
+        )}
+      </div>
+      {error && <div className="error-box">{error}</div>}
 
       {generating && (
         <ImageGenDialog projectId={e.project_id ?? projectId ?? null} title={`生成${SHEET_LABEL[e.kind]} · ${e.name}`}
@@ -229,5 +261,61 @@ ${img.asset.name}`}>
         </Dialog>
       )}
     </>
+  );
+}
+
+/** 小「⋯」菜单：点开一列选项，点外面关掉 */
+function MoreMenu({ children, small }: { children: (close: () => void) => ReactNode; small?: boolean }) {
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const W = 220;
+  const close = () => setPos(null);
+  const toggle = () => {
+    if (pos) return close();
+    const r = btn.current!.getBoundingClientRect();
+    // 浮在页面最上层，按按钮位置摆，靠右对齐；贴边时往里收，不会被面板裁掉
+    setPos({ top: r.bottom + 4, left: Math.min(Math.max(8, r.right - W), window.innerWidth - W - 8) });
+  };
+  useEffect(() => {
+    if (!pos) return;
+    const down = (ev: MouseEvent) => {
+      const t = ev.target as Node;
+      if (!menu.current?.contains(t) && !btn.current?.contains(t)) close();
+    };
+    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') close(); };
+    document.addEventListener('mousedown', down);
+    document.addEventListener('keydown', key);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);   // 面板滚动时菜单会错位，直接收起
+    return () => {
+      document.removeEventListener('mousedown', down);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [pos]);
+  // 菜单比下面的空间高时，改成往上展开
+  useEffect(() => {
+    if (!pos || !menu.current) return;
+    const h = menu.current.offsetHeight;
+    if (pos.top + h > window.innerHeight - 8) {
+      const r = btn.current!.getBoundingClientRect();
+      setPos({ ...pos, top: Math.max(8, r.top - h - 4) });
+    }
+  }, [pos?.left]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className={small ? 'ent-more small' : 'ent-more'}>
+      <button ref={btn} className="icon-btn" aria-label="更多" aria-expanded={!!pos} onClick={toggle}
+        style={small ? { width: 24, height: 24, background: 'var(--chip-bg)', color: '#fff' } : undefined}>
+        <MoreHorizontal size={small ? 14 : 18} />
+      </button>
+      {pos && createPortal(
+        <div ref={menu} className="popover panel ent-menu" style={{ position: 'fixed', top: pos.top, left: pos.left, width: W }}>
+          {children(close)}
+        </div>,
+        document.body,
+      )}
+    </div>
   );
 }

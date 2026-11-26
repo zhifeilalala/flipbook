@@ -355,6 +355,11 @@ textarea.field { height: auto; padding: 10px 14px; line-height: 1.6; resize: ver
 }
 
 /* 镜头「分镜需要」的素材小胶囊 */
+/* 镜头列表的状态筛选小标签 */
+.filter-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; background: var(--in); color: var(--dim); }
+.filter-chip:hover { color: var(--tx); background: var(--sf2); }
+.filter-chip.on { background: var(--accs); color: var(--acc); }
+.filter-chip.bad:not(.on) { color: var(--err); }
 .need-list { display: flex; flex-direction: column; gap: 4px; }
 .need-row { display: flex; align-items: center; gap: 4px; border-radius: 12px; background: var(--in); }
 .need-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 4px 0 6px;

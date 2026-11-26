@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import bad_request, get_session, get_state, not_found
 from app.api.schemas import JobOut, ProviderOut
-from app.db.models import Job, Project, Scene, Shot, Take
+from app.db.models import Job, Project, Scene, Shot, Take, now
 from app.state import AppState
 
 router = APIRouter(tags=["jobs"])
@@ -76,8 +76,12 @@ async def retry_job(job_id: str, s: AsyncSession = Depends(get_session), state: 
     job.status, job.external_id, job.attempts, job.error, job.progress, job.next_check_at = (
         "queued", None, 0, None, None, None)
     take = (await s.get(Take, job.payload["take_id"]) if job.payload.get("take_id") else None)
+    # 重试算一次新的尝试：「已等多久」从现在重新数，不然会带上上一次失败前的时间
+    started = now()
+    job.created_at = started
     if take:
         take.status = "queued"
+        take.created_at = started
     await s.commit()
     state.bus.publish("job.progress", job_id=job.id, kind=job.kind, status=job.status, take_id=take.id if take else None,
                       target_key=job.payload.get("target_key"))

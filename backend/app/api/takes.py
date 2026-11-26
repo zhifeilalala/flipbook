@@ -22,7 +22,8 @@ def take_out(t: Take, asset: Asset | None, state: AppState, selected_id: str | N
     out.selected = t.id == selected_id
     if job is not None:
         out.progress = job.progress
-        out.error_message = (job.error or {}).get("message")
+        # 已经成功的不再带旧的报错文字（重试成功后任务里可能还留着上一次失败的原因）
+        out.error_message = None if t.status == "done" else (job.error or {}).get("message")
     return out
 
 

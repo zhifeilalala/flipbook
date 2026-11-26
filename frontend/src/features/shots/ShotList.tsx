@@ -18,6 +18,22 @@ export function statusDot(status: string): string {
   return status === 'selected' ? 'ok' : status === 'generating' ? 'run' : status === 'queued' ? 'queue' : status === 'review' ? 'review' : status === 'failed' ? 'err' : '';
 }
 
+type FilterId = 'all' | 'todo' | 'pending' | 'failed' | 'running' | 'review' | 'noprompt';
+const FILTERS: { id: FilterId; label: string; hint: string; test: (s: Shot) => boolean }[] = [
+  { id: 'all', label: '全部', hint: '所有镜头', test: () => true },
+  { id: 'todo', label: '未选定', hint: '还没选定成片的镜头（包括没生成、生成中、失败、待挑选）', test: (s) => s.status !== 'selected' },
+  { id: 'pending', label: '未生成', hint: '还没生成过的镜头（待生成）', test: (s) => s.status === 'pending' },
+  { id: 'failed', label: '失败', hint: '生成失败的镜头', test: (s) => s.status === 'failed' },
+  { id: 'running', label: '进行中', hint: '排队中或正在生成', test: (s) => s.status === 'queued' || s.status === 'generating' },
+  { id: 'review', label: '待挑选', hint: '已经生成好，等你选用一条', test: (s) => s.status === 'review' },
+  { id: 'noprompt', label: '缺提示词', hint: '分镜里没有视频提示词的镜头', test: (s) => !s.prompt?.trim() },
+];
+
+/** 未生成 / 失败 / 进行中 / 待挑选 都是「未选定」的一部分：数量和未选定一样，说明是同一批镜头，就只留「未选定」，不显示两个一样的标签 */
+function duplicatesTodo(id: FilterId, counts: Record<FilterId, number>): boolean {
+  return (id === 'pending' || id === 'failed' || id === 'running' || id === 'review') && counts[id] === counts.todo;
+}
+
 export default function ShotList({ project, scenes, currentId, onPick }: {
   project: Project | undefined;
   scenes: Scene[];
@@ -44,13 +60,24 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
     if (project && name && name !== project.name) updateProject.mutate({ id: project.id, name });
   };
 
+  const [filter, setFilter] = useState<FilterId>('all');
+  const counts = useMemo(() => {
+    const all = scenes.flatMap((sc) => sc.shots);
+    return Object.fromEntries(FILTERS.map((f) => [f.id, all.filter(f.test).length])) as Record<FilterId, number>;
+  }, [scenes]);
+  // 当前筛选下一个都没有了（比如失败的都重试成功了）就自动回到「全部」，别让人对着空列表发愣
+  useEffect(() => { if (filter !== 'all' && counts[filter] === 0) setFilter('all'); }, [filter, counts]);
+
   const filtered = useMemo(() => {
     const k = q.trim().toLowerCase();
-    if (!k) return scenes;
+    const test = FILTERS.find((f) => f.id === filter)?.test ?? (() => true);
     return scenes
-      .map((sc) => ({ ...sc, shots: sc.shots.filter((s) => `${s.code} ${s.description} ${s.prompt}`.toLowerCase().includes(k)) }))
+      .map((sc) => ({
+        ...sc,
+        shots: sc.shots.filter((s) => test(s) && (!k || `${s.code} ${s.description} ${s.prompt}`.toLowerCase().includes(k))),
+      }))
       .filter((sc) => sc.shots.length > 0);
-  }, [scenes, q]);
+  }, [scenes, q, filter]);
 
   return (
     <aside className="panel col ws-list" aria-label="场景与镜头">
@@ -88,6 +115,16 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
           style={{ flex: 1, minWidth: 0, background: 'none', border: 0, outline: 'none' }} />
       </label>
 
+      {/* 按状态筛：没有的类别不显示，当前选着的一直显示 */}
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap', padding: '0 2px', flex: 'none' }} role="group" aria-label="按状态筛选镜头">
+        {FILTERS.filter((f) => f.id === 'all' || f.id === filter || (counts[f.id] > 0 && !duplicatesTodo(f.id, counts))).map((f) => (
+          <button key={f.id} className={`filter-chip ${f.id === filter ? 'on' : ''} ${f.id === 'failed' ? 'bad' : ''}`}
+            title={f.hint} aria-pressed={f.id === filter} onClick={() => setFilter(f.id)}>
+            {f.label} <span className="tiny" style={{ opacity: 0.7 }}>{counts[f.id]}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="scroll col" style={{ gap: 2, flex: 1 }}>
         {filtered.map((sc) => (
           <div key={sc.id} className="col" style={{ gap: 2 }}>
@@ -117,6 +154,7 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
           </div>
         ))}
         {scenes.length === 0 && <div className="small dim" style={{ padding: 8 }}>还没有镜头。新建一个，或合并一份分镜 JSON。</div>}
+        {scenes.length > 0 && filtered.length === 0 && <div className="small dim" style={{ padding: 8 }}>没有符合的镜头。</div>}
       </div>
 
       <div className="row">

@@ -29,7 +29,7 @@ export default function ImportDialog({ onClose, initialText = '', projectId }: {
   const [showExample, setShowExample] = useState(false);
   const importer = useImportShotlist();
   const navigate = useNavigate();
-  const preview = useMemo(() => previewShotlist(text), [text]);
+  const preview = useMemo(() => previewShotlist(text, !!projectId), [text, projectId]);
 
   const copy = async (what: Have | 'example') => {
     await copyText(what === 'example' ? SHOTLIST_EXAMPLE : what === 'script' ? PROMPT_FROM_SCRIPT : PROMPT_CONVERT);

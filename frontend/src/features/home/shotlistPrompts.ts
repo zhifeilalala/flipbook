@@ -160,8 +160,9 @@ export interface Preview {
   message: string;
 }
 
-/** 粘贴后马上预检：能不能解析、识别到多少场 / 镜头 / 角色 */
-export function previewShotlist(text: string): Preview | null {
+/** 粘贴后马上预检：能不能解析、识别到多少场 / 镜头 / 角色。
+ * merging：合并进已有项目时，只带镜头号、不带画面描述的镜头是「只更新这几个字段」，不算错 */
+export function previewShotlist(text: string, merging = false): Preview | null {
   if (!text.trim()) return null;
   const json = extractJson(text);
   let doc: any;
@@ -185,11 +186,23 @@ export function previewShotlist(text: string): Preview | null {
   const withPrompt = doc.scenes.flatMap((s: any) => s?.shots ?? []).filter((sh: any) => sh?.prompt).length;
   const ents = [doc.characters, doc.locations, doc.props, doc.styles].flatMap((xs: any) => (Array.isArray(xs) ? xs : []));
   const withSheet = ents.filter((e: any) => e?.image_prompt).length;
+  // 新建项目时每个镜头都要有画面描述；全都没有，多半是给已有项目补提示词的补丁
+  const bare = doc.scenes.flatMap((s: any, i: number) => (Array.isArray(s?.shots) ? s.shots : [])
+    .map((sh: any, j: number) => ({ sh, where: `${s?.code || i + 1} ${sh?.code || `S${String(j + 1).padStart(2, '0')}`}` })))
+    .filter(({ sh }: any) => !String(sh?.description ?? '').trim());
+  if (!merging && bare.length === shots && shots > 0) {
+    return { ok: false, message: '这份 JSON 的镜头都没有画面描述（description），像是给已有项目补提示词、接法的补丁。请打开要更新的项目，在左侧镜头列表底部点「合并分镜」再贴进来。' };
+  }
+  if (!merging && bare.length) {
+    const list = bare.slice(0, 5).map((b: any) => b.where).join('、');
+    return { ok: false, message: `有 ${bare.length} 个镜头没写画面描述（description）：${list}${bare.length > 5 ? ' 等' : ''}。新建项目时每个镜头都要写；只想更新已有项目的话，到项目里用「合并分镜」。` };
+  }
   const parts = [`${doc.scenes.length} 场`, `${shots} 个镜头`];
   if (secs) parts.push(`约 ${Math.round(secs)} 秒`);
   if (chars) parts.push(`${chars} 个角色`);
   parts.push(withPrompt === shots ? '都有提示词' : `${withPrompt} 个有提示词`);
   if (ents.length) parts.push(withSheet === ents.length ? '设定都有设定图提示词' : `${withSheet}/${ents.length} 个设定有设定图提示词`);
+  if (merging && bare.length) parts.push(`${bare.length} 个只更新写了的字段（镜头号要和项目里的对上）`);
   return { ok: true, message: `识别到 ${parts.join(' · ')}` };
 }
 

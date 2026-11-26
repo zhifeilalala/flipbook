@@ -300,8 +300,13 @@ async def apply_shotlist(session, storage, doc: Shotlist, *, project_id: str | N
             shot = (await session.execute(
                 select(Shot).where(Shot.scene_id == scene.id, Shot.code == sh_in.code))).scalars().first()
             if shot is None and not sh_in.description.strip():
-                raise ShotlistError(f"第 {sc_in.code} 场 {sh_in.code} 是新镜头，缺少 description（画面描述）",
-                                    [{"where": f"第 {sc_in.code} 场 {sh_in.code}", "message": "新镜头要写 description"}])
+                if project_id:
+                    msg = (f"这个项目的第 {sc_in.code} 场里没有 {sh_in.code}，要新建它得写 description（画面描述）；"
+                           "只想更新已有镜头的话，检查场号、镜头号是否和项目里的一致")
+                else:
+                    msg = (f"第 {sc_in.code} 场 {sh_in.code} 缺少 description（画面描述），新建项目时每个镜头都要写。"
+                           "如果这是给已有项目补提示词的补丁，请打开那个项目，在镜头列表底部点「合并分镜」")
+                raise ShotlistError(msg, [{"where": f"第 {sc_in.code} 场 {sh_in.code}", "message": "缺少 description（画面描述）"}])
             if shot is None:
                 shot = Shot(scene_id=scene.id, order=shot_count, code=sh_in.code)
                 shot_count += 1

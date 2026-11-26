@@ -64,6 +64,7 @@ class Shot(TimestampMixin, Base):
     dialogue: Mapped[list[Any]] = mapped_column(default=list)
     characters: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True, default=list)  # 出场角色名
     props: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True, default=list)       # 要用到的道具名
+    styles: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True, default=list)      # 要用到的风格 / 版式设定名（空镜、字幕卡、抽象画面靠它参考）
     sfx: Mapped[str] = mapped_column(Text, default="")
     prompt: Mapped[str] = mapped_column(Text, default="")                  # 视频提示词
     image_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)  # 画面（首帧 / 关键帧图）提示词

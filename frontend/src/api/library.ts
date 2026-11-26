@@ -85,7 +85,7 @@ export function useEditNeeds(projectId: string, shotId: string) {
     qc.invalidateQueries({ queryKey: ['scenes', projectId] });
   };
   const shot = useMutation({
-    mutationFn: (body: { characters?: string[]; props?: string[] }) => api(`/shots/${shotId}`, { method: 'PATCH', json: body }),
+    mutationFn: (body: { characters?: string[]; props?: string[]; styles?: string[] }) => api(`/shots/${shotId}`, { method: 'PATCH', json: body }),
     onSuccess: done,
   });
   const scene = useMutation({

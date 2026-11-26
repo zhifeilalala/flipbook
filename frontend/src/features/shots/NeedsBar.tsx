@@ -75,6 +75,8 @@ export default function NeedsBar({ projectId, shot, onBring }: {
       edit.shot.mutate({ characters: (shot.characters ?? []).filter((x) => x !== n.name) }, { onError: fail });
     } else if (n.kind === 'prop') {
       edit.shot.mutate({ props: (shot.props ?? []).filter((x) => x !== n.name) }, { onError: fail });
+    } else if (n.kind === 'style') {
+      edit.shot.mutate({ styles: (shot.styles ?? []).filter((x) => x !== n.name) }, { onError: fail });
     } else if (n.kind === 'location') {
       if (!window.confirm(`场景是整场共用的，去掉后这一场的所有镜头都不再需要「${n.name}」。继续？`)) return;
       edit.scene.mutate({ sceneId: shot.scene_id, locationId: null }, { onError: fail });
@@ -87,6 +89,8 @@ export default function NeedsBar({ projectId, shot, onBring }: {
       edit.shot.mutate({ characters: [...new Set([...(shot.characters ?? []), name])] }, { onError: fail });
     } else if (kind === 'prop') {
       edit.shot.mutate({ props: [...new Set([...(shot.props ?? []), name])] }, { onError: fail });
+    } else if (kind === 'style') {
+      edit.shot.mutate({ styles: [...new Set([...(shot.styles ?? []), name])] }, { onError: fail });
     } else if (kind === 'location') {
       const cur = items.find((n) => n.kind === 'location');
       if (cur && cur.name !== name && !window.confirm(`这一场现在的场景是「${cur.name}」，换成「${name}」会影响这一场的所有镜头。继续？`)) return;
@@ -105,7 +109,7 @@ export default function NeedsBar({ projectId, shot, onBring }: {
         )}
         <button className="link-btn" disabled={busy} onClick={() => setPicking(true)}>＋ 选设定</button>
       </div>
-      {items.length === 0 && <div className="tiny dim">还没有。点「选设定」，从素材库挑角色、场景、道具。</div>}
+      {items.length === 0 && <div className="tiny dim">还没有。点「选设定」，从素材库挑角色、场景、道具、风格。</div>}
       <div className="need-list">
         {items.map((n) => {
           const state = n.in_refs ? 'in' : n.entity_id && n.image_count > 0 ? 'ready' : 'missing';
@@ -139,7 +143,7 @@ export default function NeedsBar({ projectId, shot, onBring }: {
       {error && <div className="error-box">{error}</div>}
       {picking && (
         <LibraryPicker projectId={projectId} title="选择本镜头用到的设定" onClose={() => setPicking(false)}
-          kinds={[]} entityKinds={['character', 'location', 'prop']} allowEmpty single
+          kinds={[]} entityKinds={['character', 'location', 'prop', 'style']} allowEmpty single
           onPick={(ps) => ps.forEach((p) => { if (p.type === 'entity') add(p.entity.kind, p.entity.id, p.entity.name); })} />
       )}
     </div>

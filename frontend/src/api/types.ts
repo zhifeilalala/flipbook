@@ -33,6 +33,7 @@ export interface Shot {
   dialogue: Dialogue[];
   characters: string[] | null;
   props?: string[] | null;
+  styles?: string[] | null;     // 风格 / 版式设定名（字幕卡、抽象画面…）
   image_prompt?: string | null;
   status: string;
   selected_take_id: string | null;

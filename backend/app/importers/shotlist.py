@@ -33,6 +33,7 @@ class ShotIn(_M):
     description: str = ""                                    # 新镜头必填；合并时可省略，只更新提示词
     characters: list[str] = Field(default_factory=list)
     props: list[str] = Field(default_factory=list)          # 这个镜头要用到的道具名
+    styles: list[str] = Field(default_factory=list)         # 风格 / 版式设定名：字幕卡、抽象色彩、档案照片质感…
     dialogue: list[DialogueIn] = Field(default_factory=list)
     sfx: str = ""
     prompt: str | None = None                # 视频提示词
@@ -44,7 +45,7 @@ class ShotIn(_M):
     def _none_to_empty(cls, v: Any) -> Any:
         return "" if v is None else v
 
-    @field_validator("characters", "props", mode="before")
+    @field_validator("characters", "props", "styles", mode="before")
     @classmethod
     def _names(cls, v: Any) -> Any:
         # 有的 AI 会写成 [{"name": "博士"}] 或 null
@@ -90,6 +91,7 @@ class Shotlist(_M):
     characters: list[EntityIn] = Field(default_factory=list)
     locations: list[EntityIn] = Field(default_factory=list)
     props: list[EntityIn] = Field(default_factory=list)
+    styles: list[EntityIn] = Field(default_factory=list)
     scenes: list[SceneIn] = Field(min_length=1)
 
     def normalized(self) -> "Shotlist":
@@ -236,6 +238,9 @@ async def apply_shotlist(session, storage, doc: Shotlist, *, project_id: str | N
     props = {p.name: p.description for p in doc.props}
     for p in doc.props:
         await entity("prop", p.name, p.description, p.image_prompt, overwrite=True)
+    styles = {st.name: st.description for st in doc.styles}
+    for st in doc.styles:
+        await entity("style", st.name, st.description, st.image_prompt, overwrite=True)
 
     scene_count = (await session.execute(
         select(func.count()).select_from(Scene).where(Scene.project_id == project.id))).scalar() or 0
@@ -263,6 +268,8 @@ async def apply_shotlist(session, storage, doc: Shotlist, *, project_id: str | N
                 await entity("character", name)
             for name in sh_in.props:
                 await entity("prop", name, props.get(name, ""))
+            for name in sh_in.styles:
+                await entity("style", name, styles.get(name, ""))
             shot = (await session.execute(
                 select(Shot).where(Shot.scene_id == scene.id, Shot.code == sh_in.code))).scalars().first()
             if shot is None and not sh_in.description.strip():
@@ -287,6 +294,8 @@ async def apply_shotlist(session, storage, doc: Shotlist, *, project_id: str | N
                 shot.characters = list(sh_in.characters)
             if "props" in fields or shot.props is None:
                 shot.props = list(sh_in.props)
+            if "styles" in fields or shot.styles is None:
+                shot.styles = list(sh_in.styles)
             if "dialogue" in fields or shot.dialogue is None:
                 shot.dialogue = [d.model_dump() for d in sh_in.dialogue]
             if sh_in.image_prompt is not None:

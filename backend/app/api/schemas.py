@@ -73,6 +73,7 @@ class ShotUpdate(BaseModel):
     dialogue: list[dict[str, Any]] | None = None
     characters: list[str] | None = None
     props: list[str] | None = None
+    styles: list[str] | None = None
     status: str | None = None
 
 
@@ -95,6 +96,7 @@ class ShotOut(ORM):
     dialogue: list[Any]
     characters: list[Any] | None = None
     props: list[Any] | None = None
+    styles: list[Any] | None = None
     status: str
     selected_take_id: str | None
     selected_url: str | None = None      # 选定 Take 的视频地址，列表缩略和胶片条用

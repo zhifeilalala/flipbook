@@ -164,7 +164,7 @@ async def entity_shots(entity_id: str, s: AsyncSession = Depends(get_session)):
         stmt = stmt.where(or_(Shot.id.in_(ref_ids), Scene.location_entity_id == entity_id))
     out = []
     for sh, sc in (await s.execute(stmt.order_by(Scene.order, Shot.order))).all():
-        named = (e.kind == "character" and e.name in (sh.characters or []))             or (e.kind == "prop" and e.name in (sh.props or []))             or (e.kind == "location" and sc.location_entity_id == entity_id)
+        named = (e.kind == "character" and e.name in (sh.characters or []))             or (e.kind == "prop" and e.name in (sh.props or []))             or (e.kind == "style" and e.name in (sh.styles or []))             or (e.kind == "location" and sc.location_entity_id == entity_id)
         in_refs = sh.id in ref_ids
         if named or in_refs:
             out.append(EntityShot(shot_id=sh.id, project_id=sc.project_id, code=f"{sc.code}/{sh.code}",
@@ -414,6 +414,7 @@ def _wanted(shot: Shot, scene: Scene, loc_name: str | None, extra: list[tuple[st
     if loc_name:
         want.append(("location", loc_name))
     want += [("prop", n) for n in (shot.props or []) if n]
+    want += [("style", n) for n in (shot.styles or []) if n]
     want += extra or []
     seen, out = set(), []
     for w in want:
@@ -477,7 +478,7 @@ async def bare_shots(project_id: str, s: AsyncSession = Depends(get_session)):
     for shot, scene in rows:
         if shot.id in has_inputs or shot.selected_take_id:
             continue
-        if shot.characters or shot.props or scene.location_entity_id:
+        if shot.characters or shot.props or shot.styles or scene.location_entity_id:
             continue   # 这些在待补清单里按设定补
         out.append(BareShot(id=shot.id, code=f"{scene.code}/{shot.code}", description=shot.description,
                             has_prompt=bool((shot.image_prompt or "").strip())))

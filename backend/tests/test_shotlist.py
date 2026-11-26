@@ -92,3 +92,11 @@ def test_entity_image_prompt_parses():
     assert doc.locations[0].image_prompt == "空镜全景……" and doc.locations[0].description == ""
     assert doc.props[0].image_prompt is None
     assert "image_prompt" in json_schema()["$defs"]["EntityIn"]["properties"]
+
+
+def test_styles_parse():
+    doc = parse_shotlist({"styles": [{"name": "字幕卡·白字黑底", "image_prompt": "黑底白字"}],
+                          "scenes": [{"shots": [{"description": "x", "styles": [{"name": "字幕卡·白字黑底"}]},
+                                                {"description": "y", "styles": None}]}]})
+    assert doc.styles[0].image_prompt == "黑底白字"
+    assert doc.scenes[0].shots[0].styles == ["字幕卡·白字黑底"] and doc.scenes[0].shots[1].styles == []

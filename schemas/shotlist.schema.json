@@ -169,6 +169,13 @@
           "title": "Props",
           "type": "array"
         },
+        "styles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Styles",
+          "type": "array"
+        },
         "dialogue": {
           "items": {
             "$ref": "#/$defs/DialogueIn"
@@ -251,6 +258,13 @@
         "$ref": "#/$defs/EntityIn"
       },
       "title": "Props",
+      "type": "array"
+    },
+    "styles": {
+      "items": {
+        "$ref": "#/$defs/EntityIn"
+      },
+      "title": "Styles",
       "type": "array"
     },
     "scenes": {

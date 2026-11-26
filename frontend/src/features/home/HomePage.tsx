@@ -7,7 +7,7 @@ import {
 } from '../../api/hooks';
 import type { Project } from '../../api/types';
 import Dialog from '../../components/Dialog';
-import { formatDuration, timeAgo } from '../../lib/format';
+import { formatDuration, timeAgo, waited } from '../../lib/format';
 import ImportDialog from './ImportDialog';
 
 export default function HomePage() {
@@ -222,6 +222,14 @@ function QueuePanel() {
   const list = jobs.data ?? [];
   const running = list.filter((j) => j.status === 'running').length;
   const queued = list.filter((j) => j.status === 'queued').length;
+  // 有「已等多久」在显示时，每秒刷新一次
+  const [, tick] = useState(0);
+  const waiting = list.some((j) => j.status === 'running' && !((j.progress ?? 0) > 0));
+  useEffect(() => {
+    if (!waiting) return;
+    const id = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [waiting]);
 
   return (
     <section className="panel col" style={{ padding: '18px 16px', gap: 12 }}>
@@ -232,16 +240,20 @@ function QueuePanel() {
       {list.length === 0 && <div className="small dim">队列是空的</div>}
       {list.slice(0, 8).map((j) => {
         const color = j.status === 'failed' ? 'var(--err)' : j.status === 'queued' ? 'var(--dim)' : 'var(--acc)';
+        // 很多模型（比如 aigate）拿不到进度，一直是 0：这时不写百分比，显示已经等了多久，进度条用来回滑动的「进行中」样式
+        const hasProgress = (j.progress ?? 0) > 0;
         const state =
-          j.status === 'failed' ? '失败' : j.status === 'queued' ? '排队' : `生成中 ${Math.round((j.progress ?? 0) * 100)}%`;
+          j.status === 'failed' ? '失败' : j.status === 'queued' ? '排队'
+            : hasProgress ? `生成中 ${Math.round((j.progress ?? 0) * 100)}%` : `生成中 · ${waited(j.created_at)}`;
+        const indeterminate = j.status === 'running' && !hasProgress;
         const body = (
           <div className="col" style={{ gap: 5 }}>
             <div className="row small">
               <span className="grow ellipsis">{j.label ?? j.provider}</span>
               <span style={{ color, flex: 'none' }}>{state}</span>
             </div>
-            <div className="bar" style={{ height: 3 }}>
-              <div style={{ width: `${j.status === 'failed' ? 100 : (j.progress ?? 0) * 100}%`, background: color }} />
+            <div className={`bar ${indeterminate ? 'indet' : ''}`} style={{ height: 3 }}>
+              <div style={{ width: j.status === 'failed' ? '100%' : indeterminate ? undefined : `${(j.progress ?? 0) * 100}%`, background: color }} />
             </div>
             {j.status === 'failed' && (
               <div className="row tiny dim">

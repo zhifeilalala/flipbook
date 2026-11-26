@@ -206,6 +206,9 @@ textarea.field { height: auto; padding: 10px 14px; line-height: 1.6; resize: ver
 
 .bar { height: 4px; border-radius: 2px; background: var(--sf2); overflow: hidden; }
 .bar > div { height: 100%; border-radius: 2px; background: var(--acc); transition: width 0.3s; }
+/* 拿不到进度时：一小段来回滑动，只表示「还在跑」，不假装有百分比 */
+.bar.indet > div { width: 30%; transition: none; animation: bar-slide 1.6s ease-in-out infinite alternate; }
+@keyframes bar-slide { from { margin-left: 0; } to { margin-left: 70%; } }
 
 /* 选定的 Take：唯一用到渐变的地方 */
 .ring-selected {

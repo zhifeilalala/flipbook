@@ -164,22 +164,12 @@ def test_api_smoke(tmp_path, monkeypatch):
         assert abs(out["duration"] - (sh0["selected_duration"] - 1.0 + 3 * 3.0)) < 0.3, out["duration"]
         assert c.get(out["url"]).status_code == 200
 
-        # 分镜导入：新建项目，再合并一次（只更新文字，不重复建镜头）
-        from pathlib import Path
-
-        example = (Path(__file__).resolve().parents[2] / "schemas" / "shotlist.example.json").read_text(encoding="utf-8")
-        r = c.post("/api/v1/projects/import", json="```json\n" + example + "\n```")
-        assert r.status_code == 201, r.text
-        res = r.json()
-        assert (res["scenes_created"], res["shots_created"], res["entities_created"]) == (1, 3, 3)
-        again = c.post(f"/api/v1/projects/{res['project_id']}/import", content=example,
-                       headers={"content-type": "application/json"}).json()
-        assert (again["shots_created"], again["shots_updated"]) == (0, 3)
-        scenes = c.get(f"/api/v1/projects/{res['project_id']}/scenes").json()
-        assert [x["code"] for x in scenes[0]["shots"]] == ["S01", "S02", "S03"]
-        assert scenes[0]["shots"][2]["characters"] == ["博士", "小北"]
-        bad = c.post("/api/v1/projects/import", json={"scenes": [{"shots": [{"description": ""}]}]})
-        assert bad.status_code == 400 and bad.json()["code"] == "invalid_shotlist"
+        # 生成方式、尾帧提示词
+        p2 = c.post("/api/v1/projects", json={"name": "生成方式"}).json()
+        sid = c.post(f"/api/v1/projects/{p2['id']}/shots", json={"description": "x"}).json()["id"]
+        up = c.patch(f"/api/v1/shots/{sid}", json={"generation": {"mode": "参考生视频"}, "end_image_prompt": ""}).json()
+        assert up["generation"]["mode"] == "reference" and up["end_image_prompt"] is None
+        assert c.patch(f"/api/v1/shots/{sid}", json={"generation": {"mode": "magic"}}).status_code == 400
     get_settings.cache_clear()
 
 
@@ -319,43 +309,99 @@ def test_project_trash_and_purge(tmp_path, monkeypatch):
         c.post("/api/v1/assets", files={"file": ("a.png", b"\x89PNG purge", "image/png")}, data={"project_id": p["id"]})
         c.post("/api/v1/entities", json={"kind": "character", "name": "甲", "project_id": p["id"]})
         assert c.delete(f"/api/v1/projects/{p['id']}/purge").status_code == 400      # 要先移到最近删除
+        # 老数据库里删掉的剪辑台留下的表还挂着项目，也要能删干净
+        from sqlalchemy import text
+
+        async def legacy(sql_list):
+            async with app.state.fb.sessionmaker() as sess:
+                out = [(await sess.execute(text(q), {"pid": p["id"]})) for q in sql_list]
+                await sess.commit()
+                return out
+
+        c.portal.call(legacy, [
+            "CREATE TABLE edit_cuts (id VARCHAR(36) PRIMARY KEY, project_id VARCHAR(36) REFERENCES projects(id))",
+            "CREATE TABLE edit_versions (id VARCHAR(36) PRIMARY KEY, edit_id VARCHAR(36) REFERENCES edit_cuts(id))",
+            "INSERT INTO edit_cuts VALUES ('cut1', :pid)",
+            "INSERT INTO edit_versions VALUES ('v1', 'cut1')",
+        ])
         assert c.delete(f"/api/v1/projects/{p['id']}").status_code == 204
         assert [x["id"] for x in c.get("/api/v1/projects/trash/list").json()] == [p["id"]]
         assert c.get("/api/v1/entities?scope=project").json() == []
         r = c.delete(f"/api/v1/projects/{p['id']}/purge").json()
         assert r["shots"] == 1 and r["entities"] == 1 and r["assets"] == 1 and r["files_removed"] >= 1
+        async def count():
+            async with app.state.fb.sessionmaker() as sess:
+                return (await sess.execute(text("SELECT (SELECT count(*) FROM edit_cuts) + (SELECT count(*) FROM edit_versions)"))).scalar()
+
+        assert c.portal.call(count) == 0
         assert c.get("/api/v1/projects/trash/list").json() == []
     get_settings.cache_clear()
 
 
-def test_import_entity_prompts(tmp_path, monkeypatch):
+def test_manage_scenes_and_shots(tmp_path, monkeypatch):
+    """手动管理：新建 / 编辑 / 排序 / 删除场次和镜头。"""
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
     monkeypatch.setenv("FLIPBOOK_CONFIG", str(write_config(tmp_path)))
     from app.config import get_settings
 
     get_settings.cache_clear()
-    import json
-
     from fastapi.testclient import TestClient
 
     from app.main import app
 
-    doc = {"characters": [{"name": "博士", "description": "旧说明", "image_prompt": "角色版 v1"}],
-           "props": [{"name": "木桌"}],
-           "scenes": [{"code": "1-1", "shots": [{"code": "S01", "description": "x", "characters": ["博士"], "props": ["木桌"]}]}]}
     with TestClient(app) as c:
-        res = c.post("/api/v1/projects/import", json=json.dumps(doc)).json()
-        pid = res["project_id"]
-        ents = {e["name"]: e for e in c.get(f"/api/v1/entities?project_id={pid}&scope=project").json()}
-        assert ents["博士"]["image_prompt"] == "角色版 v1" and ents["博士"]["description"] == "旧说明"
-        assert ents["木桌"]["image_prompt"] is None
+        pid = c.post("/api/v1/projects", json={"name": "手动"}).json()["id"]
+        a = c.post(f"/api/v1/projects/{pid}/scenes", json={"heading": "街头"}).json()
+        b = c.post(f"/api/v1/projects/{pid}/scenes", json={}).json()
+        assert (a["code"], b["code"]) == ("1", "2")
+        r = c.patch(f"/api/v1/scenes/{b['id']}", json={"code": "2A", "heading": "茶馆", "time": "夜", "interior": True})
+        assert r.status_code == 200 and r.json()["heading"] == "茶馆" and r.json()["interior"] is True
+        assert c.patch(f"/api/v1/scenes/{b['id']}", json={"code": " "}).status_code == 400
 
-        # 再导入：设定列表里写了的说明和设定图提示词会更新，没写的不动
-        doc["characters"][0].update(description="1976 年美国加州", image_prompt="角色版 v2")
-        c.post(f"/api/v1/projects/{pid}/import", content=json.dumps(doc))
-        ents = {e["name"]: e for e in c.get(f"/api/v1/entities?project_id={pid}&scope=project").json()}
-        assert ents["博士"]["image_prompt"] == "角色版 v2" and ents["博士"]["description"] == "1976 年美国加州"
+        def shot(scene, desc, **kw):
+            return c.post(f"/api/v1/projects/{pid}/shots", json={"scene_id": scene, "description": desc, **kw}).json()
+
+        s1, s2, s3 = shot(a["id"], "一"), shot(a["id"], "二"), shot(a["id"], "三", props=["锅"], start_state="站着")
+        assert [s1["code"], s2["code"], s3["code"]] == ["S01", "S02", "S03"]
+        assert s3["props"] == ["锅"] and s3["start_state"] == "站着"
+
+        def codes():
+            return [(sc["code"], [x["description"] for x in sc["shots"]])
+                    for sc in c.get(f"/api/v1/projects/{pid}/scenes").json()]
+
+        # 空的场也列出来
+        assert codes() == [("1", ["一", "二", "三"]), ("2A", [])]
+        # 场内排序、跨场移动
+        assert c.post(f"/api/v1/shots/{s3['id']}/move", json={"index": 0}).status_code == 200
+        assert codes()[0] == ("1", ["三", "一", "二"])
+        c.post(f"/api/v1/shots/{s1['id']}/move", json={"scene_id": b["id"], "index": 99})
+        assert codes() == [("1", ["三", "二"]), ("2A", ["一"])]
+        orders = [x["order"] for x in c.get(f"/api/v1/projects/{pid}/scenes").json()[0]["shots"]]
+        assert orders == [0, 1]
+        # 场次排序
+        c.post(f"/api/v1/scenes/{b['id']}/move", json={"index": 0})
+        assert [x[0] for x in codes()] == ["2A", "1"]
+        # 删掉之后再新建，编号不重复
+        s4 = shot(a["id"], "四")
+        assert s4["code"] == "S04"
+
+        # 复用了被删镜头的，引用断开
+        c.patch(f"/api/v1/shots/{s4['id']}", json={"reuse_of": s2["id"]})
+        r = c.delete(f"/api/v1/shots/{s2['id']}")
+        assert r.status_code == 200 and r.json()["shots"] == 1
+        assert c.get(f"/api/v1/shots/{s4['id']}").json()["reuse_of"] is None
+        assert c.get(f"/api/v1/shots/{s2['id']}").status_code == 404
+        assert [x["order"] for x in c.get(f"/api/v1/projects/{pid}/scenes").json()[1]["shots"]] == [0, 1]
+
+        # 有 Take 的镜头也能删；整场删
+        up = c.post(f"/api/v1/shots/{s1['id']}/takes/upload", files={"file": ("a.png", b"\x89PNG take", "image/png")})
+        assert up.status_code == 201, up.text
+        r = c.delete(f"/api/v1/scenes/{b['id']}")
+        assert r.status_code == 200 and r.json() == {"shots": 1, "takes": 1}
+        assert [x[0] for x in codes()] == ["1"]
+        assert c.get(f"/api/v1/projects/{pid}/scenes").json()[0]["order"] == 0
+        assert c.delete(f"/api/v1/scenes/{b['id']}").status_code == 404
     get_settings.cache_clear()
 
 

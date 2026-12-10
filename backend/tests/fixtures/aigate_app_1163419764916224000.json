@@ -1,0 +1,95 @@
+{
+  "appId": "1163419764916224000",
+  "appName": "MiniMax H3 首尾帧生视频（极速版）",
+  "intro": "通过 首帧图 + 尾帧图 + 提示词 快速生成完整视频。",
+  "imageUrl": "/aigate-aibench-file-prod/26493e394d5643a1a3e460627ca07c08.png",
+  "billingMode": 2,
+  "allowInput": {
+    "115.inputs.aspect_ratio": "",
+    "115.inputs.megapixels": "",
+    "129.inputs.image": "",
+    "130.inputs.image": "",
+    "105:111.inputs.value": 5,
+    "105:104.inputs.prompt": ""
+  },
+  "allowInputAlias": {
+    "115.inputs.aspect_ratio": "视频尺寸",
+    "115.inputs.megapixels": "分辨率",
+    "129.inputs.image": "首帧图",
+    "130.inputs.image": "尾帧图",
+    "105:111.inputs.value": "视频时长（1-15s）",
+    "105:104.inputs.prompt": "提示词（字符数小于10000）"
+  },
+  "allowInputType": {
+    "115.inputs.aspect_ratio": {
+      "field": "aspect_ratio",
+      "alias": "视频尺寸",
+      "value": "",
+      "editable": true,
+      "valueType": "enum",
+      "optional": false,
+      "fieldCode": "ratio",
+      "enums": [
+        { "label": "16:9", "value": "16:9 (Widescreen)", "id": "1792116894239pg1ndny" },
+        { "label": "9:16", "value": "9:16 (Portrait Widescreen)", "id": "179211697499990zjbch" },
+        { "label": "2:3", "value": "2:3 (Portrait Photo)", "id": "1792116974582rvtnn1s" },
+        { "label": "3:2", "value": "3:2 (Photo)", "id": "1792116974199qhhp08r" },
+        { "label": "3:4", "value": "3:4 (Portrait Standard)", "id": "1792116973748hnzzkdp" },
+        { "label": "4:3", "value": "4:3 (Standard)", "id": "17921169732378e4a40c" },
+        { "label": "1:1", "value": "1:1 (Square)", "id": "1792116972832edz6x9g" }
+      ]
+    },
+    "115.inputs.megapixels": {
+      "field": "megapixels",
+      "alias": "分辨率",
+      "value": "",
+      "editable": true,
+      "valueType": "enum",
+      "optional": false,
+      "fieldCode": "pixel",
+      "enums": [
+        { "label": "768P", "value": "1", "id": "1792116894239qfhvie3" },
+        { "label": "480P", "value": "0.4", "id": "1792116971949484lz9r" }
+      ]
+    },
+    "129.inputs.image": {
+      "field": "image",
+      "alias": "首帧图",
+      "value": "",
+      "editable": true,
+      "valueType": "image",
+      "optional": false,
+      "fieldCode": "first_frame"
+    },
+    "130.inputs.image": {
+      "field": "image",
+      "alias": "尾帧图",
+      "value": "",
+      "editable": true,
+      "valueType": "image",
+      "optional": false,
+      "fieldCode": "last_frame"
+    },
+    "105:111.inputs.value": {
+      "field": "value",
+      "alias": "视频时长（1-15s）",
+      "value": 5,
+      "editable": true,
+      "valueType": "number",
+      "optional": false,
+      "fieldCode": "time",
+      "regex": "^(?:[1-9]|1[0-5])$"
+    },
+    "105:104.inputs.prompt": {
+      "field": "prompt",
+      "alias": "提示词（字符数小于10000）",
+      "value": "",
+      "editable": true,
+      "valueType": "string",
+      "optional": false,
+      "fieldCode": "prompt",
+      "regex": "^[\\s\\S]{0,9999}$"
+    }
+  },
+  "allowInputSort": ["115", "129", "130", "105:104", "105:111"]
+}

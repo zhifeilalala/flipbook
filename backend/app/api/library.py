@@ -496,8 +496,8 @@ async def bare_shots(project_id: str, s: AsyncSession = Depends(get_session)):
     )).all()
     out = []
     for shot, scene in rows:
-        if shot.id in has_inputs or shot.selected_take_id:
-            continue
+        if shot.id in has_inputs or shot.selected_take_id or (shot.source or "ai") != "ai":
+            continue   # 非 AI 镜头（界面动画、后期包装、复用）不用参考图
         if shot.characters or shot.props or shot.styles or scene.location_entity_id:
             continue   # 这些在待补清单里按设定补
         out.append(BareShot(id=shot.id, code=f"{scene.code}/{shot.code}", description=shot.description,
@@ -522,6 +522,8 @@ async def library_needs(project_id: str, s: AsyncSession = Depends(get_session),
     table: dict[tuple[str, str], NeedsRow] = {}
     extra = await _input_entities(s, [sh.id for sh, _ in rows])
     for shot, scene in rows:
+        if (shot.source or "ai") != "ai":
+            continue   # 非 AI 镜头不用设定图
         for kind, name in _wanted(shot, scene, loc_names.get(scene.location_entity_id or ""), extra.get(shot.id)):
             row = table.setdefault((kind, name), NeedsRow(kind=kind, name=name))
             row.shots.append({"id": shot.id, "code": f"{scene.code}/{shot.code}"})

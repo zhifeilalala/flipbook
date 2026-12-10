@@ -48,6 +48,23 @@ export const LINK_NAMES: Record<string, { label: string; hint: string; needsTail
   new: { label: '换场', hint: '新场景或时间跳跃，不接上一镜', needsTail: false },
 };
 
+/** 画面来源。非 AI 镜头在别处做好再上传回来，不进待补清单、不算「未生成」 */
+export const SOURCE_NAMES: Record<string, { label: string; hint: string }> = {
+  ai: { label: 'AI 生成', hint: '交给视频模型生成' },
+  ui: { label: '界面动画', hint: '手机屏幕之类的界面，在别的软件里做好再上传' },
+  post: { label: '后期包装', hint: '黑屏字幕、人物卡、分屏、片名，做好再上传，或留到剪辑软件里做' },
+  reuse: { label: '复用', hint: '直接用别的镜头选用的成片，不单独生成' },
+};
+
+export const isAiShot = (s: { source?: string | null }) => !s.source || s.source === 'ai';
+
+/** 列表里显示的状态：非 AI 镜头没成片时写「待上传」或「用 P03-18」 */
+export function shotStatusText(s: { source?: string | null; status: string; selected_take_id: string | null; borrowed?: boolean; reuse_label?: string | null }): string {
+  if (isAiShot(s) || s.selected_take_id) return STATUS_NAMES[s.status] ?? s.status;
+  if (s.source === 'reuse') return s.borrowed ? `用 ${s.reuse_label}` : s.reuse_label ? `${s.reuse_label} 还没选用` : '没指定复用哪镜';
+  return '待上传';
+}
+
 export const STATUS_NAMES: Record<string, string> = {
   pending: '待生成',
   queued: '排队中',

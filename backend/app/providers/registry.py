@@ -45,6 +45,8 @@ def _comfy_aigate(pid, name, opts, secret, settings):
 
 
 def _aigate_studio(pid, name, opts, secret, settings):
+    # token 只走密钥表；config.toml 里写的那份由 seed_from_config 弹出后建 Credential
+    opts.pop("token", None)
     return AigateStudioProvider(pid, name, token=secret, **opts)
 
 

@@ -101,6 +101,23 @@ export async function uploadAsset(file: File, projectId?: string | null): Promis
   return api<Asset>('/assets', { method: 'POST', body: form });
 }
 
+/** 把外面做好的视频 / 图片（界面动画、字幕卡…）当成镜头的一条 Take，默认直接选用 */
+export function useUploadTake(projectId: string, shotId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append('file', file);
+      return api<unknown>(`/shots/${shotId}/takes/upload`, { method: 'POST', body: form });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.takes(shotId) });
+      qc.invalidateQueries({ queryKey: keys.scenes(projectId) });
+      qc.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
 // ---- 截帧 ----
 
 /** 把成片里的一帧截成图片，后端直接存进本项目素材库 */

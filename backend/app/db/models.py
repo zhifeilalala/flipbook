@@ -68,6 +68,10 @@ class Shot(TimestampMixin, Base):
     sfx: Mapped[str] = mapped_column(Text, default="")
     prompt: Mapped[str] = mapped_column(Text, default="")                  # 视频提示词
     image_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)  # 画面（首帧 / 关键帧图）提示词
+    end_image_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)  # 尾帧图提示词（首尾帧镜头用）
+    # 生成方式：{"mode": first_last 首尾帧 / first 首帧 / reference 参考生视频 / text 文生,
+    #           "assets": 用哪些素材的说明, "seconds": 生成时长}，见 app.domain.shots.GenerationIn
+    generation: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     negative: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 和上一镜怎么接：continuous 动作连续 / match 同一时刻换机位 / cut 同场跳切 / new 换场或时间跳跃
     # continuous、match 要把上一镜的尾帧放进参考图，提示词里写 @[上一镜尾帧]
@@ -75,6 +79,9 @@ class Shot(TimestampMixin, Base):
     start_state: Mapped[str | None] = mapped_column(Text, nullable=True)   # 开始时：谁在哪、朝向、手里拿什么、门窗车灯等状态
     end_state: Mapped[str | None] = mapped_column(Text, nullable=True)     # 结束时这些变成什么样（下一镜的开始状态要和它一致）
     duration: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # 画面来源：ai（默认，空着也算）/ ui 界面动画 / post 后期包装 / reuse 复用别的镜头，见 app.domain.sources
+    source: Mapped[str | None] = mapped_column(String(16), nullable=True, default="ai")
+    reuse_of: Mapped[str | None] = mapped_column(String(36), nullable=True)   # 复用哪个镜头（Shot.id）
     status: Mapped[str] = mapped_column(String(32), default="pending")
     selected_take_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 

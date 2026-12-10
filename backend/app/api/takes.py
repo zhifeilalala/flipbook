@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -119,6 +119,8 @@ async def rerun(take_id: str, provider: str | None = None, s: AsyncSession = Dep
     t = await s.get(Take, take_id)
     if t is None:
         raise not_found("Take")
+    if t.provider == "upload" and not provider:
+        raise bad_request("这条是上传的文件，没法重跑；换个模型重新生成，或者再上传一个", "upload_take")
     shot = await s.get(Shot, t.shot_id)
     p = t.params
     slots = {k: [i["asset_id"] for i in v if i.get("asset_id")] for k, v in (p.get("slots") or {}).items()}
@@ -283,3 +285,54 @@ async def cleanup_takes(shot_id: str, s: AsyncSession = Depends(get_session), st
     await s.commit()
     state.bus.publish("shot.updated", shot_id=shot_id)
     return {"deleted": len(rows)}
+
+
+@router.post("/shots/{shot_id}/takes/upload", response_model=TakeOut, status_code=201)
+async def upload_take(shot_id: str, file: UploadFile | None = File(None), asset_id: str | None = Form(None),
+                      select_it: bool = Form(True), s: AsyncSession = Depends(get_session),
+                      state: AppState = Depends(get_state)):
+    """把外面做好的视频或图片（界面动画、字幕卡、人物卡……）当成这个镜头的一条 Take，默认直接选用。
+    传 file 是从电脑上传；传 asset_id 是用素材库里已有的文件。"""
+    import shutil
+    import uuid
+
+    from sqlalchemy import func
+
+    from app.domain.assets import ingest_file
+
+    shot = await s.get(Shot, shot_id)
+    if shot is None:
+        raise not_found("镜头")
+    scene = await s.get(Scene, shot.scene_id)
+    if file is not None:
+        tmp_dir = state.settings.resolve("./data/tmp")
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        name = file.filename or "upload"
+        tmp = tmp_dir / f"{uuid.uuid4().hex}_{name}"
+        with open(tmp, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        asset = await ingest_file(s, state.storage, tmp, project_id=scene.project_id if scene else None,
+                                  source="upload", name=name, move=True)
+    elif asset_id:
+        asset = await s.get(Asset, asset_id)
+        if asset is None or asset.deleted_at is not None:
+            raise not_found("素材")
+    else:
+        raise bad_request("要传一个文件，或素材库里的 asset_id")
+    if asset.kind not in ("video", "image"):
+        raise bad_request("只能用视频或图片当成片")
+    last = (await s.execute(select(func.max(Take.number)).where(Take.shot_id == shot.id))).scalar() or 0
+    take = Take(shot_id=shot.id, number=last + 1, step_kind="video" if asset.kind == "video" else "keyframe",
+                provider="upload", params={"source": "upload", "name": asset.name}, status="done",
+                output_asset_id=asset.id)
+    s.add(take)
+    await s.flush()
+    if select_it:
+        shot.selected_take_id = take.id
+        shot.status = "selected"
+    elif shot.status == "pending":
+        shot.status = "review"
+    await s.commit()
+    state.bus.publish("asset.ready", asset_id=asset.id)
+    state.bus.publish("shot.updated", shot_id=shot.id, selected_take_id=shot.selected_take_id)
+    return take_out(take, asset, state, shot.selected_take_id)

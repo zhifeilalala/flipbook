@@ -1,48 +1,25 @@
-import { MoreHorizontal, Pencil, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { MoreHorizontal, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { posterUrl } from '../../api/client';
 import {
-  useActiveJobs, useCreateProject, useDeleteProject, useJobAction, useProjects, useProviders, usePurgeProject, useRestoreProject, useTrash, useUpdateProject,
+  useActiveJobs, useCreateProject, useDeleteProject, useDismissJobs, useJobAction, useProjects, useProviders, usePurgeProject, useRestoreProject, useTrash, useUpdateProject,
 } from '../../api/hooks';
 import type { Project } from '../../api/types';
 import Dialog from '../../components/Dialog';
 import { formatDuration, timeAgo, waited } from '../../lib/format';
-import ImportDialog from './ImportDialog';
 
 export default function HomePage() {
   const projects = useProjects();
-  const [importText, setImportText] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
   const trash = useTrash();
 
-  // 把 JSON 文件直接拖到首页也能导入
-  const onDrop = async (e: DragEvent) => {
-    e.preventDefault();
-    setDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (file) setImportText(await file.text());
-  };
-
   return (
     <>
-      <main
-        className="grow col"
-        style={{ gap: 24, padding: '28px 20px 20px', outline: dragging ? '2px dashed var(--acc)' : 'none', borderRadius: 20 }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-      >
+      <main className="grow col" style={{ gap: 24, padding: '28px 20px 20px' }}>
         <div className="row" style={{ flexWrap: 'wrap', gap: 10 }}>
           <h1 style={{ fontSize: 24, fontWeight: 600, margin: 0, marginRight: 'auto' }}>项目</h1>
-          <button className="btn" onClick={() => setImportText('')}>
-            <Upload size={16} /> 导入分镜
-          </button>
           <button className="btn primary" onClick={() => setCreating(true)}>
             <Plus size={16} /> 新建项目
           </button>
@@ -53,7 +30,7 @@ export default function HomePage() {
         {projects.data?.length === 0 && (
           <div className="panel col" style={{ padding: 32, alignItems: 'center', gap: 10 }}>
             <div className="title">还没有项目</div>
-            <div className="dim small">新建一个空项目，或把外部 AI 生成的分镜 JSON 拖到这里。</div>
+            <div className="dim small">新建一个项目，然后在里面一场一场、一个镜头一个镜头地加。</div>
           </div>
         )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
@@ -71,7 +48,6 @@ export default function HomePage() {
         <ProvidersPanel />
       </aside>
 
-      {importText !== null && <ImportDialog initialText={importText} onClose={() => setImportText(null)} />}
       {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
       {trashOpen && <TrashDialog onClose={() => setTrashOpen(false)} />}
     </>
@@ -219,7 +195,9 @@ function TrashDialog({ onClose }: { onClose: () => void }) {
 function QueuePanel() {
   const jobs = useActiveJobs();
   const action = useJobAction();
+  const dismiss = useDismissJobs();
   const list = jobs.data ?? [];
+  const failed = list.filter((j) => j.status === 'failed').length;
   const running = list.filter((j) => j.status === 'running').length;
   const queued = list.filter((j) => j.status === 'queued').length;
   // 有「已等多久」在显示时，每秒刷新一次
@@ -237,6 +215,12 @@ function QueuePanel() {
         <div className="title grow" style={{ fontSize: 15 }}>生成队列</div>
         <span className="small dim">{running} 进行中 · {queued} 排队</span>
       </div>
+      {failed > 1 && (
+        <button className="small dim" style={{ alignSelf: 'flex-start', textDecoration: 'underline', textUnderlineOffset: 3 }}
+          onClick={() => dismiss.mutate(undefined)} disabled={dismiss.isPending}>
+          清掉全部 {failed} 条失败
+        </button>
+      )}
       {list.length === 0 && <div className="small dim">队列是空的</div>}
       {list.slice(0, 8).map((j) => {
         const color = j.status === 'failed' ? 'var(--err)' : j.status === 'queued' ? 'var(--dim)' : 'var(--acc)';
@@ -260,6 +244,10 @@ function QueuePanel() {
                 <span className="grow ellipsis" title={j.error?.message}>{j.error?.message}</span>
                 <button className="btn sm ghost" onClick={(e) => { e.preventDefault(); action.mutate({ jobId: j.id, action: 'retry' }); }}>
                   重试
+                </button>
+                <button className="btn sm ghost" title="从队列里清掉，不再提醒（镜头里的 Take 还在）"
+                  onClick={(e) => { e.preventDefault(); dismiss.mutate(j.id); }} disabled={dismiss.isPending}>
+                  清掉
                 </button>
               </div>
             )}

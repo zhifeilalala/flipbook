@@ -2,17 +2,16 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import bad_request, get_session, get_state, not_found
 from app.api.schemas import (
-    ImportResult, ProjectCreate, ProjectOut, ProjectUpdate, SceneCreate, SceneOut, SceneUpdate, ShotCreate,
-    ShotOut, ShotUpdate,
+    ProjectCreate, ProjectOut, ProjectUpdate, SceneCreate, SceneOut, SceneUpdate, ShotCreate,
+    ShotMove, ShotOut, ShotUpdate, SceneMove,
 )
 from app.db.models import Asset, Entity, Project, Scene, Shot, Take
-from app.importers.shotlist import ShotlistError, apply_shotlist, json_schema, parse_shotlist
 from app.state import AppState
 
 router = APIRouter(tags=["projects"])
@@ -48,40 +47,6 @@ async def _cover(s: AsyncSession, state: AppState, project_id: str) -> str | Non
     if key is None:
         key = (await s.execute(base.order_by(Take.updated_at.desc()).limit(1))).scalar()
     return state.storage.url(key) if key else None
-
-
-@router.post("/projects/import", response_model=ImportResult, status_code=201)
-async def import_shotlist(body: dict | str = Body(...), s: AsyncSession = Depends(get_session),
-                          state: AppState = Depends(get_state)):
-    """导入分镜 JSON，新建一个项目。body 可以是 JSON 对象，也可以是包着 ```json 的文本。"""
-    return await _import(body, None, s, state)
-
-
-@router.post("/projects/{project_id}/import", response_model=ImportResult)
-async def merge_shotlist(project_id: str, body: dict | str = Body(...), s: AsyncSession = Depends(get_session),
-                         state: AppState = Depends(get_state)):
-    """把分镜合并进已有项目：按场号和镜头号对应，只更新文字，不动 Take 和选定。"""
-    return await _import(body, project_id, s, state)
-
-
-async def _import(body, project_id, s, state):
-    import json
-
-    raw = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, indent=2)
-    try:
-        doc = parse_shotlist(body)
-        result = await apply_shotlist(s, state.storage, doc, project_id=project_id, raw=raw)
-    except ShotlistError as e:
-        from fastapi import HTTPException
-
-        raise HTTPException(400, {"code": "invalid_shotlist", "message": str(e), "detail": e.problems}) from e
-    await s.commit()
-    return result
-
-
-@router.get("/schemas/shotlist", include_in_schema=False)
-async def shotlist_schema():
-    return json_schema()
 
 
 @router.post("/projects", response_model=ProjectOut, status_code=201)
@@ -185,6 +150,7 @@ async def purge_project(project_id: str, s: AsyncSession = Depends(get_session),
     await s.execute(delete(Scene).where(_in(Scene.id, scene_ids)))
     await s.execute(delete(EntityAsset).where(or_(_in(EntityAsset.entity_id, entity_ids), _in(EntityAsset.asset_id, asset_ids))))
     await s.execute(delete(Entity).where(_in(Entity.id, entity_ids)))
+    await _purge_legacy_edits(s, project_id)
 
     # 文件：同一份内容（同 hash）别的项目还有记录就留着
     files: list[str] = []
@@ -209,6 +175,22 @@ async def purge_project(project_id: str, s: AsyncSession = Depends(get_session),
             pass
     return {"shots": len(shot_ids), "takes": len(take_ids), "entities": len(entity_ids), "assets": len(asset_ids),
             "files_removed": removed}
+
+
+async def _purge_legacy_edits(s: AsyncSession, project_id: str) -> None:
+    """已经删掉的剪辑台（2026-11-28）在老数据库里留下的 edit_cuts / edit_versions / edit_renders 表。
+    代码里没有对应的模型了，但它们还用外键挂着项目，不先删掉，项目就删不掉。"""
+    from sqlalchemy import inspect, text
+
+    conn = await s.connection()
+    tables = set(await conn.run_sync(lambda c: inspect(c).get_table_names()))
+    if "edit_cuts" not in tables:
+        return
+    cuts = "SELECT id FROM edit_cuts WHERE project_id = :pid"
+    for child in ("edit_versions", "edit_renders"):
+        if child in tables:
+            await s.execute(text(f"DELETE FROM {child} WHERE edit_id IN ({cuts})"), {"pid": project_id})
+    await s.execute(text("DELETE FROM edit_cuts WHERE project_id = :pid"), {"pid": project_id})
 
 
 @router.post("/projects/{project_id}/restore", response_model=ProjectOut)
@@ -245,9 +227,16 @@ async def list_scenes(project_id: str, s: AsyncSession = Depends(get_session), s
     trims = {tid: (ti, to) for tid, ti, to in (await s.execute(
         select(Take.id, Take.trim_in, Take.trim_out).where(Take.id.in_(sel_ids))
     )).all()} if sel_ids else {}
+    from app.domain.sources import borrowed_takes, shot_label
+    borrowed = await borrowed_takes(s, [sh for sh, _ in rows])
+    labels = {sh.id: shot_label(code, sh.code) for sh, code in (await s.execute(
+        select(Shot, Scene.code).join(Scene, Scene.id == Shot.scene_id)
+        .where(Shot.id.in_({sh.reuse_of for sh, _ in rows if sh.reuse_of}))
+    )).all()} if any(sh.reuse_of for sh, _ in rows) else {}
     by_scene: dict[str, list[ShotOut]] = {}
     for sh, a in rows:
         item = ShotOut.model_validate(sh)
+        item.reuse_label = labels.get(sh.reuse_of or "")
         sts = takes_by_shot.get(sh.id)
         if sts:
             if "running" in sts:
@@ -262,6 +251,14 @@ async def list_scenes(project_id: str, s: AsyncSession = Depends(get_session), s
             item.selected_duration = a.duration
             item.selected_thumb = item.selected_url if a.kind == "image" else f"/api/v1/assets/{a.id}/thumb"
             item.selected_trim_in, item.selected_trim_out = trims.get(sh.selected_take_id, (None, None))
+        elif sh.id in borrowed:
+            b = borrowed[sh.id]
+            item.borrowed = True
+            item.selected_url = state.storage.url(b.asset.storage_key)
+            item.selected_kind = b.asset.kind
+            item.selected_duration = b.asset.duration
+            item.selected_thumb = item.selected_url if b.asset.kind == "image" else f"/api/v1/assets/{b.asset.id}/thumb"
+            item.selected_trim_in, item.selected_trim_out = b.trim_in, b.trim_out
         item.take_count = counts.get(sh.id, 0)
         by_scene.setdefault(sh.scene_id, []).append(item)
     out = []
@@ -277,7 +274,10 @@ async def create_scene(project_id: str, body: SceneCreate, s: AsyncSession = Dep
     if await s.get(Project, project_id) is None:
         raise not_found("项目")
     order = (await s.execute(select(func.count()).select_from(Scene).where(Scene.project_id == project_id))).scalar()
-    sc = Scene(project_id=project_id, order=order, **body.model_dump())
+    data = body.model_dump()
+    if not data["code"].strip():
+        data["code"] = await _next_scene_code(s, project_id)
+    sc = Scene(project_id=project_id, order=order, **data)
     s.add(sc)
     await s.commit()
     return SceneOut.model_validate(sc)
@@ -323,7 +323,11 @@ async def create_shot(project_id: str, body: ShotCreate, s: AsyncSession = Depen
             await s.flush()
     order = (await s.execute(select(func.count()).select_from(Shot).where(Shot.scene_id == scene.id))).scalar()
     if not data["code"]:
-        data["code"] = f"S{order + 1:02d}"
+        used = set((await s.execute(select(Shot.code).where(Shot.scene_id == scene.id))).scalars().all())
+        n = order + 1
+        while f"S{n:02d}" in used:
+            n += 1
+        data["code"] = f"S{n:02d}"
     shot = Shot(scene_id=scene.id, order=order, **data)
     s.add(shot)
     await s.commit()
@@ -343,14 +347,39 @@ async def update_shot(shot_id: str, body: ShotUpdate, s: AsyncSession = Depends(
     shot = await s.get(Shot, shot_id)
     if shot is None:
         raise not_found("镜头")
-    from app.importers.shotlist import LINKS
+    from app.domain.shots import LINKS
 
     data = body.model_dump(exclude_unset=True)
-    for k in ("link", "start_state", "end_state"):
+    for k in ("link", "start_state", "end_state", "end_image_prompt"):
         if k in data and not (data[k] or "").strip():
             data[k] = None
+    if data.get("generation") is not None:
+        from pydantic import ValidationError
+
+        from app.domain.shots import GENERATION_MODES, GenerationIn
+        try:
+            data["generation"] = GenerationIn.model_validate(data["generation"]).model_dump()
+        except ValidationError:
+            raise bad_request(f"生成方式只能是 {', '.join(GENERATION_MODES)}")
     if data.get("link") and data["link"] not in LINKS:
         raise bad_request(f"接法只能是 {', '.join(LINKS)}")
+    if "source" in data:
+        from app.domain.sources import SOURCES, normalize_source
+        data["source"] = normalize_source(data["source"]) or "ai"
+        if data["source"] not in SOURCES:
+            raise bad_request(f"画面来源只能是 {', '.join(SOURCES)}")
+        if data["source"] != "reuse":
+            data["reuse_of"] = None
+    if "reuse_of" in data:
+        data["reuse_of"] = (data["reuse_of"] or "").strip() or None
+        if data["reuse_of"]:
+            if data["reuse_of"] == shot.id:
+                raise bad_request("不能复用自己")
+            ref = await s.get(Shot, data["reuse_of"])
+            sc_a, sc_b = await s.get(Scene, shot.scene_id), await s.get(Scene, ref.scene_id) if ref else None
+            if ref is None or sc_b is None or sc_a.project_id != sc_b.project_id:
+                raise bad_request("要复用的镜头不在这个项目里")
+            data.setdefault("source", "reuse")
     for k, v in data.items():
         setattr(shot, k, v)
     await s.commit()
@@ -359,14 +388,140 @@ async def update_shot(shot_id: str, body: ShotUpdate, s: AsyncSession = Depends(
 
 @router.patch("/scenes/{scene_id}", response_model=SceneOut)
 async def update_scene(scene_id: str, body: SceneUpdate, s: AsyncSession = Depends(get_session)):
-    """目前只能改这一场的场地设定（同场所有镜头共用）。"""
+    """改场号、标题、时间、内外景，或这一场的场地设定（同场所有镜头共用）。"""
     sc = await s.get(Scene, scene_id)
     if sc is None:
         raise not_found("场")
     data = body.model_dump(exclude_unset=True)
+    if "code" in data and not (data["code"] or "").strip():
+        raise bad_request("场号不能为空")
     if data.get("location_entity_id") and await s.get(Entity, data["location_entity_id"]) is None:
         raise not_found("设定")
     for k, v in data.items():
         setattr(sc, k, v)
+    await s.commit()
+    return SceneOut.model_validate(sc)
+
+
+# ---- 场次、镜头的增删和排序 ----
+
+async def _next_scene_code(s: AsyncSession, project_id: str) -> str:
+    """新场次默认编号：已有场号里最大的数字 + 1（场号是自由文本，没有数字就从 1 开始）。"""
+    import re
+
+    codes = (await s.execute(select(Scene.code).where(Scene.project_id == project_id))).scalars().all()
+    nums = [int(m.group()) for c in codes if (m := re.search(r"\d+$", c or ""))]
+    n = max(nums, default=0) + 1
+    while str(n) in codes:
+        n += 1
+    return str(n)
+
+
+async def _renumber_shots(s: AsyncSession, scene_id: str, shots: list[Shot] | None = None) -> None:
+    if shots is None:
+        shots = list((await s.execute(select(Shot).where(Shot.scene_id == scene_id).order_by(Shot.order))).scalars())
+    for i, sh in enumerate(shots):
+        sh.order = i
+
+
+async def _renumber_scenes(s: AsyncSession, project_id: str, scenes: list[Scene] | None = None) -> None:
+    if scenes is None:
+        scenes = list((await s.execute(select(Scene).where(Scene.project_id == project_id).order_by(Scene.order))).scalars())
+    for i, sc in enumerate(scenes):
+        sc.order = i
+
+
+async def _delete_shots(s: AsyncSession, shot_ids: list[str]) -> int:
+    """删掉这些镜头和它们的 Take、参考图设置。生成过的视频、图片还留在素材库里。返回删掉的 Take 数。"""
+    from sqlalchemy import delete
+
+    from app.db.models import Job, Lineage, ShotInput, ShotStep
+
+    if not shot_ids:
+        return 0
+    takes = list((await s.execute(select(Take).where(Take.shot_id.in_(shot_ids)))).scalars())
+    if any(t.status in ("queued", "running") for t in takes):
+        raise bad_request("还有镜头在排队或生成中，等它结束（或在首页队列里取消）再删")
+    take_ids = [t.id for t in takes]
+    job_ids = [t.job_id for t in takes if t.job_id]
+    if job_ids:
+        await s.execute(delete(Job).where(Job.id.in_(job_ids)))
+    if take_ids:
+        await s.execute(delete(Lineage).where(Lineage.take_id.in_(take_ids)))
+        await s.execute(delete(Take).where(Take.id.in_(take_ids)))
+    await s.execute(delete(ShotInput).where(ShotInput.shot_id.in_(shot_ids)))
+    await s.execute(delete(ShotStep).where(ShotStep.shot_id.in_(shot_ids)))
+    # 别的镜头复用了被删的镜头：断开，留着「复用」来源让人重新指定
+    for other in (await s.execute(select(Shot).where(Shot.reuse_of.in_(shot_ids)))).scalars():
+        other.reuse_of = None
+    await s.execute(delete(Shot).where(Shot.id.in_(shot_ids)))
+    return len(take_ids)
+
+
+@router.delete("/shots/{shot_id}")
+async def delete_shot(shot_id: str, s: AsyncSession = Depends(get_session)):
+    """删除镜头（连同它的 Take）。不能恢复；生成过的文件还在素材库。"""
+    shot = await s.get(Shot, shot_id)
+    if shot is None:
+        raise not_found("镜头")
+    scene_id = shot.scene_id
+    takes = await _delete_shots(s, [shot_id])
+    await s.flush()
+    await _renumber_shots(s, scene_id)
+    await s.commit()
+    return {"shots": 1, "takes": takes}
+
+
+@router.delete("/scenes/{scene_id}")
+async def delete_scene(scene_id: str, s: AsyncSession = Depends(get_session)):
+    """删除整场：这一场的镜头和 Take 一起删掉。"""
+    sc = await s.get(Scene, scene_id)
+    if sc is None:
+        raise not_found("场")
+    project_id = sc.project_id
+    shot_ids = list((await s.execute(select(Shot.id).where(Shot.scene_id == scene_id))).scalars())
+    takes = await _delete_shots(s, shot_ids)
+    await s.delete(sc)
+    await s.flush()
+    await _renumber_scenes(s, project_id)
+    await s.commit()
+    return {"shots": len(shot_ids), "takes": takes}
+
+
+@router.post("/shots/{shot_id}/move", response_model=ShotOut)
+async def move_shot(shot_id: str, body: ShotMove, s: AsyncSession = Depends(get_session)):
+    """把镜头挪到某一场（不填就是原来这场）的第 index 个位置（从 0 数，超出就放最后）。"""
+    shot = await s.get(Shot, shot_id)
+    if shot is None:
+        raise not_found("镜头")
+    src = await s.get(Scene, shot.scene_id)
+    dst = src
+    if body.scene_id and body.scene_id != shot.scene_id:
+        dst = await s.get(Scene, body.scene_id)
+        if dst is None or dst.project_id != src.project_id:
+            raise bad_request("目标场次不在这个项目里")
+    if dst.id != src.id:
+        rest = list((await s.execute(select(Shot).where(Shot.scene_id == src.id, Shot.id != shot.id)
+                                     .order_by(Shot.order))).scalars())
+        await _renumber_shots(s, src.id, rest)
+    lst = [x for x in (await s.execute(select(Shot).where(Shot.scene_id == dst.id).order_by(Shot.order))).scalars()
+           if x.id != shot.id]
+    lst.insert(max(0, min(body.index, len(lst))), shot)
+    shot.scene_id = dst.id
+    await _renumber_shots(s, dst.id, lst)
+    await s.commit()
+    return shot
+
+
+@router.post("/scenes/{scene_id}/move", response_model=SceneOut)
+async def move_scene(scene_id: str, body: SceneMove, s: AsyncSession = Depends(get_session)):
+    """把整场挪到第 index 个位置（从 0 数）。"""
+    sc = await s.get(Scene, scene_id)
+    if sc is None:
+        raise not_found("场")
+    lst = [x for x in (await s.execute(select(Scene).where(Scene.project_id == sc.project_id).order_by(Scene.order)))
+           .scalars() if x.id != sc.id]
+    lst.insert(max(0, min(body.index, len(lst))), sc)
+    await _renumber_scenes(s, sc.project_id, lst)
     await s.commit()
     return SceneOut.model_validate(sc)

@@ -6,10 +6,11 @@ import Dialog from '../../components/Dialog';
 import { SLOT_NAMES } from '../../lib/format';
 import CredentialDialog from './CredentialDialog';
 
+const EDITABLE = new Set(['fixed', 'resolution']);
 const SOURCES_BY_TYPE: Record<WorkflowField['type'], string[]> = {
   string: ['prompt', 'negative', 'fixed', 'empty'],
   number: ['duration', 'seed', 'fixed'],
-  enum: ['aspect', 'fixed'],
+  enum: ['aspect', 'resolution', 'first_enum', 'fixed'],
   image: ['image', 'first_frame', 'last_frame', 'empty'],
   audio: ['audio', 'empty'],
   video: ['motion', 'empty'],
@@ -323,10 +324,10 @@ function MappingTable({ fields, mapping, sources, onChange }: {
                 <div className="tiny dim">{f.key} · {TYPE_NAMES[f.type]}</div>
               </div>
               <select className="field" style={{ width: 200, height: 34 }} value={m.source}
-                onChange={(e) => set(f.key, { source: e.target.value, value: e.target.value === 'fixed' ? f.default : undefined })}>
+                onChange={(e) => set(f.key, { source: e.target.value, value: EDITABLE.has(e.target.value) ? f.default : undefined })}>
                 {SOURCES_BY_TYPE[f.type].map((src) => <option key={src} value={src}>{sources[src] ?? src}</option>)}
               </select>
-              {m.source === 'fixed' && <FixedValue field={f} value={m.value} onChange={(v) => set(f.key, { source: 'fixed', value: v })} />}
+              {EDITABLE.has(m.source) && <FixedValue field={f} value={m.value} onChange={(v) => set(f.key, { source: m.source, value: v })} />}
             </div>
           );
         })}

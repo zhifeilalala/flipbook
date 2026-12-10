@@ -37,6 +37,7 @@ SOURCES = {
     "negative": "反向提示词",
     "duration": "时长（秒）",
     "aspect": "画幅",
+    "resolution": "分辨率",
     "seed": "Seed",
     "image": "参考图（按顺序：图1、图2…）",
     "first_frame": "首帧",
@@ -137,14 +138,48 @@ def auto_mapping(fields: list[WorkflowField]) -> dict[str, FieldMapping]:
         elif f.type == "enum":
             if k in ("ratio", "aspect", "aspect_ratio") or "比例" in lab or "画幅" in lab:
                 src = "aspect"
+            elif k in ("pixel", "pixels", "megapixels", "resolution", "size") or "分辨率" in lab:
+                src = "resolution"
         elif f.type == "image":
             src = "first_frame" if "首帧" in lab else "last_frame" if "尾帧" in lab else "image"
         elif f.type == "audio":
             src = "audio"
         elif f.type == "video":
             src = "motion"
+        if src == "fixed" and _is_blank(f.default):
+            # 没有默认值又必填的，不能留成固定空值——提交时必然报错。
+            # 有枚举就取第一个当默认（作者推荐档），没枚举只能留空交给工作流兜。
+            if f.enums:
+                src = "first_enum"
+            else:
+                src = "empty"
         out[f.key] = FieldMapping(source=src, value=None if src != "fixed" else f.default)
     return out
+
+
+def _is_blank(v: Any) -> bool:
+    return v is None or (isinstance(v, str) and not v.strip())
+
+
+def heal_mapping(fields: list[WorkflowField], mapping: dict[str, FieldMapping]) -> None:
+    """就地修正历史脏配置：必填项被映射成 fixed/empty 但实际没有可用值时，回退到有值的来源。
+
+    旧版本 auto_mapping 会把「枚举且默认值为空」的必填参数落成 fixed+空值，提交必报
+    「…是必填的，但这次没有值」。数据库里已存的这种 settings 不会因代码更新而自愈，
+    所以每次构建 provider 都先跑一遍这个修正。只动确实会失败的那几项，不碰用户手填的值。
+    """
+    for f in fields:
+        m = mapping.get(f.key)
+        if m is None or f.optional:
+            continue
+        if m.source == "fixed" and _is_blank(m.value) and _is_blank(f.default):
+            if f.enums:                       # 有枚举就取第一个当固定值
+                m.source = "first_enum"
+                m.value = None
+            elif f.type == "enum":
+                m.source = "empty"
+        elif m.source == "resolution" and _is_blank(m.value) and _is_blank(f.default) and not f.enums:
+            m.source = "empty"
 
 
 def guess_step_kind(name: str, fields: list[WorkflowField]) -> str:
@@ -197,7 +232,12 @@ def build_input_params(fields: list[WorkflowField], mapping: dict[str, FieldMapp
             if val is not None and f.type == "number":
                 val = int(round(float(val)))
         elif src == "aspect":
-            val = _enum_label(f, req.aspect) or _enum_label(f, f.default) or f.default
+            val = _enum_label(f, req.aspect) or _enum_label(f, f.default) or _first_enum(f)
+        elif src == "resolution":
+            val = _enum_label(f, req.extra.get("resolution")) or _enum_label(f, m.value) \
+                or _enum_label(f, f.default) or _first_enum(f)
+        elif src == "first_enum":
+            val = _first_enum(f)
         elif src == "seed":
             val = req.seed if req.seed is not None else f.default
         elif src in ("image", "first_frame", "last_frame", "audio", "motion"):
@@ -217,6 +257,10 @@ def build_input_params(fields: list[WorkflowField], mapping: dict[str, FieldMapp
                                 retryable=False)
         params[f.key] = "" if val is None else val
     return params
+
+
+def _first_enum(f: WorkflowField) -> Any:
+    return f.enums[0].label if f.enums else ""
 
 
 def _enum_label(f: WorkflowField, v: Any) -> str | None:
@@ -313,6 +357,7 @@ class AigateStudioProvider:
         self.app_id = str(app_id)
         self.fields = [WorkflowField.model_validate(f) for f in fields]
         self.mapping = {k: FieldMapping.model_validate(v) for k, v in mapping.items()}
+        heal_mapping(self.fields, self.mapping)   # 修历史脏配置（如 pixel=fixed+空值）
         self.step_kind = step_kind
         self.max_parallel = int(max_parallel)
         self.timeout = timeout

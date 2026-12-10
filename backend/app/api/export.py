@@ -11,6 +11,7 @@ import shutil
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import APIRouter, Depends
@@ -36,7 +37,10 @@ class ExportRequest(BaseModel):
 
 class ExportOut(BaseModel):
     job: JobOut
-    asset: AssetOut | None = None
+    asset: AssetOut | None = None             # 粗剪 mp4：存进素材库的那个文件
+    folder: str | None = None                 # 剪辑素材包：导出到的文件夹（后端所在电脑）
+    download_url: str | None = None           # 剪辑素材包：zip 下载地址
+    stats: dict | None = None                 # 剪辑素材包：几段、几个没选用、尺寸帧率时长
 
 
 async def collect(s: AsyncSession, project_id: str, scene_id: str | None, gaps: str):
@@ -51,8 +55,13 @@ async def collect(s: AsyncSession, project_id: str, scene_id: str | None, gaps: 
         .outerjoin(Asset, Asset.id == Take.output_asset_id)
         .where(Shot.scene_id.in_([sc.id for sc in scenes])).order_by(Shot.order)
     )).all() if scenes else []
+    from app.domain.sources import borrowed_takes
+    borrowed = await borrowed_takes(s, [sh for sh, _, _ in rows])
     by_scene: dict[str, list] = {}
     for sh, t, a in rows:
+        if a is None and sh.id in borrowed:      # 复用镜头：借原镜头选用的那条，按复用的截取
+            b = borrowed[sh.id]
+            t, a = SimpleNamespace(trim_in=b.trim_in, trim_out=b.trim_out), b.asset
         by_scene.setdefault(sh.scene_id, []).append((sh, t, a))
     out: list[tuple[Segment, str]] = []      # (段, 存储 key 或空)
     for sc in scenes:
@@ -97,7 +106,12 @@ async def get_export(job_id: str, s: AsyncSession = Depends(get_session), state:
     job = await s.get(Job, job_id)
     if job is None or job.kind != "export":
         raise not_found("导出任务")
-    aid = job.payload.get("asset_id")
+    pl = job.payload
+    if pl.get("type") == "package":
+        zp = pl.get("zip_path")
+        return ExportOut(job=JobOut.model_validate(job), folder=pl.get("folder"), stats=pl.get("stats"),
+                         download_url=f"/api/v1/exports/{job.id}/download" if zp and Path(zp).exists() else None)
+    aid = pl.get("asset_id")
     asset = await s.get(Asset, aid) if aid else None
     return ExportOut(job=JobOut.model_validate(job), asset=asset_out(asset, state) if asset else None)
 

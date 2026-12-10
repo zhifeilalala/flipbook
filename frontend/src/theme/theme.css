@@ -359,6 +359,7 @@ textarea.field { height: auto; padding: 10px 14px; line-height: 1.6; resize: ver
 .filter-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; background: var(--in); color: var(--dim); }
 .filter-chip:hover { color: var(--tx); background: var(--sf2); }
 .filter-chip.on { background: var(--accs); color: var(--acc); }
+.source-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 9px; font-weight: 400; background: var(--in); color: var(--dim); white-space: nowrap; }
 .filter-chip.bad:not(.on) { color: var(--err); }
 .need-list { display: flex; flex-direction: column; gap: 4px; }
 .need-row { display: flex; align-items: center; gap: 4px; border-radius: 12px; background: var(--in); }
@@ -507,3 +508,9 @@ main.cut .seg button { padding: 0 12px; white-space: nowrap; }
 .lib-detail > * { flex-shrink: 0; }
 .ent-menu { z-index: 200; max-height: min(420px, calc(100vh - 16px)); }
 .ent-thumb.has-menu .ent-more { opacity: 1; }
+
+
+/* 镜头列表行尾的「⋯」：鼠标移上去、或菜单开着时才显示 */
+.row-menu-btn { opacity: 0; transition: opacity .12s; }
+.hover-row:hover .row-menu-btn, .row-menu-btn.open, .row-menu-btn:focus-visible { opacity: 1; }
+@media (hover: none) { .row-menu-btn { opacity: 1; } }

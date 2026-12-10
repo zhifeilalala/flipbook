@@ -3,7 +3,7 @@
 自用的 AI 影片工作台：管理镜头和 Take，统一接入自建 ComfyUI、aigate、即梦等模型。
 架构说明见项目文档《Flipbook 工作台 · 技术架构》。
 
-当前进度：**路线第 2 步**——后端（数据库、任务 worker、Mock / ComfyUI 本地 / aigate 三个适配器、命令行、API）加上网页界面（首页、分镜导入、镜头工作区、Take 对比与选定、实时进度、深浅两套主题）。
+当前进度：**路线第 2 步**——后端（数据库、任务 worker、Mock / ComfyUI 本地 / aigate 三个适配器、命令行、API）加上网页界面（首页、场次和镜头管理、镜头工作区、Take 对比与选定、实时进度、深浅两套主题）。
 
 ## 准备
 
@@ -71,7 +71,7 @@ npm run dev
 
 浏览器打开 http://localhost:5173 。开发模式下 `/api` 会自动转发到 8700 端口，不用填后端地址。
 
-- **导入分镜**：首页「导入分镜 JSON」，粘贴或选文件，也可以把 .json 直接拖到首页。让外部 AI 生成分镜的提示词在 `schemas/外部AI拆分镜提示词.md`，示例在 `schemas/shotlist.example.json`。
+- **场次和镜头**：进项目后在左边「新建场次」「新建镜头」；每一行右边的「⋯」可以编辑、插入、上下移、移到别的场、删除。镜头的画面描述、景别、时长、角色、台词、开始 / 结束状态在右上角「编辑分镜」里改。
 - **生成与挑选**：进项目后选镜头 → 右侧选模型、时长、画幅 → 底部写提示词点「生成」（Ctrl/⌘ + Enter）→ 点 Take 放到播放器 →「选用这条」。
 - **生成图片**：先在「模型与密钥」添加「阿里云百炼 · 生图」（填百炼 API Key，选 qwen-image / Z-Image 型号）。之后镜头的首帧、尾帧、参考图，设定的「角色版提示词」旁边，素材库顶部，都有「AI 生成」：同一个弹窗，生成的图全进素材库，点「用这张」放到对应位置。
 - **手机或另一台电脑访问**：后端用 `uvicorn app.main:app --host 0.0.0.0 --port 8700` 启动，前端 `npm run dev -- --host`，再在设置里填后端地址，并把前端地址加进 config.toml 的 `cors_origins`。
@@ -92,8 +92,7 @@ frontend/
     api/         请求、类型、WebSocket 事件
     platform/    平台差异（以后桌面端、手机端各换一个实现）
     theme/       深色 / 浅色变量与通用样式
-    features/    home（首页、导入）、shots（镜头工作区）、settings
-schemas/         分镜 JSON 的 Schema、示例、给外部 AI 的提示词
+    features/    home（首页）、shots（镜头工作区）、settings
 backend/
   app/
     api/         REST 接口与 WebSocket

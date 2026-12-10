@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
-import type { GenerateBody, ImportResult, Job, Project, Provider, Scene, Shot, Take } from './types';
+import type { GenerateBody, Job, Project, Provider, Scene, Shot, Take } from './types';
 
 export const keys = {
   projects: ['projects'] as const,
@@ -14,10 +14,10 @@ export const keys = {
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: () => api<Project[]>('/projects') });
 
 export const useProject = (id: string) =>
-  useQuery({ queryKey: keys.project(id), queryFn: () => api<Project>(`/projects/${id}`) });
+  useQuery({ queryKey: keys.project(id), queryFn: () => api<Project>(`/projects/${id}`), enabled: !!id });
 
 export const useScenes = (projectId: string) =>
-  useQuery({ queryKey: keys.scenes(projectId), queryFn: () => api<Scene[]>(`/projects/${projectId}/scenes`) });
+  useQuery({ queryKey: keys.scenes(projectId), queryFn: () => api<Scene[]>(`/projects/${projectId}/scenes`), enabled: !!projectId });
 
 export const useTakes = (shotId: string | undefined) =>
   useQuery({
@@ -44,32 +44,55 @@ export function useCreateProject() {
   });
 }
 
-export function useImportShotlist() {
+export function useCreateShot(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    /** text 是文件内容或粘贴的文本；能解析成 JSON 就发对象，否则原样当字符串发（后端会去掉 ```json 包裹） */
-    mutationFn: ({ text, projectId }: { text: string; projectId?: string }) => {
-      let body: unknown = text;
-      try {
-        body = JSON.parse(text);
-      } catch {
-        /* 交给后端处理 */
-      }
-      const path = projectId ? `/projects/${projectId}/import` : '/projects/import';
-      return api<ImportResult>(path, { method: 'POST', json: body });
-    },
-    onSuccess: (r) => {
+    mutationFn: (body: Partial<Omit<Shot, 'id'>> & { description: string; scene_id?: string; after_id?: string }) =>
+      api<Shot>(`/projects/${projectId}/shots`, { method: 'POST', json: body }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.scenes(projectId) });
       qc.invalidateQueries({ queryKey: keys.projects });
-      qc.invalidateQueries({ queryKey: keys.scenes(r.project_id) });
     },
   });
 }
 
-export function useCreateShot(projectId: string) {
+export type SceneFields = { code?: string; heading?: string; time?: string; interior?: boolean | null };
+
+export function useCreateScene(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { description: string; scene_id?: string }) =>
-      api<Shot>(`/projects/${projectId}/shots`, { method: 'POST', json: body }),
+    mutationFn: (body: SceneFields) => api<Scene>(`/projects/${projectId}/scenes`, { method: 'POST', json: body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.scenes(projectId) }),
+  });
+}
+
+export function useUpdateScene(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: SceneFields & { id: string }) => api<Scene>(`/scenes/${id}`, { method: 'PATCH', json: body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.scenes(projectId) }),
+  });
+}
+
+/** 删镜头（kind 'shot'）或整场（kind 'scene'），连同 Take 一起删 */
+export function useDeleteShotOrScene(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, id }: { kind: 'shot' | 'scene'; id: string }) =>
+      api<{ shots: number; takes: number }>(`/${kind}s/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.scenes(projectId) });
+      qc.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
+/** 排序：镜头挪到某场第 index 个；整场挪到第 index 个 */
+export function useMove(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, id, index, scene_id }: { kind: 'shot' | 'scene'; id: string; index: number; scene_id?: string }) =>
+      api<unknown>(`/${kind}s/${id}/move`, { method: 'POST', json: { index, scene_id } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.scenes(projectId) }),
   });
 }
@@ -116,6 +139,15 @@ export function useRerun(shotId: string) {
         method: 'POST',
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.takes(shotId) }),
+  });
+}
+
+/** 首页生成队列：清掉一条失败的（传 id），或全部失败的（不传） */
+export function useDismissJobs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId?: string) => api<unknown>(jobId ? `/jobs/${jobId}/dismiss` : '/jobs/dismiss-failed', { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.jobs }),
   });
 }
 

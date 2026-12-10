@@ -1,14 +1,14 @@
-import { ArrowRight, Lock, Unlock } from 'lucide-react';
+import { ArrowRight, Lock, Pencil, Unlock, Upload } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { useShotInputs } from '../../api/connections';
+import { useShotInputs, useUploadTake } from '../../api/connections';
 import { canMakeVideo } from '../../api/images';
 import {
   useCleanupTakes, useDeleteTake, useGenerate, useJobAction, useProject, useProviders, useRerun, useScenes, useSelectTake, useTakes, useUpdateShot,
 } from '../../api/hooks';
-import type { Provider, Scene, Shot, Take } from '../../api/types';
+import { GENERATION_MODES, type Provider, type Scene, type Shot, type Take } from '../../api/types';
 import Dropdown, { Option } from '../../components/Dropdown';
-import { LINK_NAMES, SLOT_NAMES } from '../../lib/format';
+import { isAiShot, LINK_NAMES, SLOT_NAMES, SOURCE_NAMES } from '../../lib/format';
 import { platform } from '../../platform';
 import { imageCount, labelsOf, materialsOf, MODES, modeSupported, refCap, slotsFor, tailRef, type Mode } from './materials';
 import PromptEditor from './PromptEditor';
@@ -16,6 +16,7 @@ import RefPanel from './RefPanel';
 import ResizeHandle, { PROMPT_H, SIDE_PANEL, useRestorePanels, VResizeHandle } from '../../components/ResizeHandle';
 import { setCurrentProject } from '../../lib/currentProject';
 import ShotList from './ShotList';
+import { ShotDialog } from './ShotManage';
 import FrameDialog, { type FrameAt } from './FrameDialog';
 import { Player, TakeGrid } from './TakeViewer';
 
@@ -30,7 +31,7 @@ export default function ShotWorkspace() {
 
   const allShots = useMemo(() => (scenes.data ?? []).flatMap((sc) => sc.shots), [scenes.data]);
   const shotId = search.get('shot') ?? allShots[0]?.id;
-  const shot = allShots.find((s) => s.id === shotId);
+  const shot = allShots.find((s) => s.id === shotId) ?? allShots[0];   // 地址里的镜头被删了就回到第一个
   const scene = scenes.data?.find((sc) => sc.id === shot?.scene_id);
   const pick = (s: Shot) => setSearch({ shot: s.id }, { replace: true });
 
@@ -62,7 +63,7 @@ export default function ShotWorkspace() {
           scenes={scenes.data ?? []} onGoto={pick} />
       ) : (
         <main className="ws-main col" style={{ alignItems: 'center', justifyContent: 'center' }}>
-          <div className="dim">{scenes.isLoading ? '加载中…' : '这个项目还没有镜头'}</div>
+          <div className="dim">{scenes.isLoading ? '加载中…' : '这个项目还没有镜头，在左边「新建场次」「新建镜头」开始'}</div>
         </main>
       )}
     </>
@@ -91,6 +92,7 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
   const cleanup = useCleanupTakes(projectId, shot.id);
   const jobAction = useJobAction();
   const updateShot = useUpdateShot(projectId);
+  const [editing, setEditing] = useState(false);
   const inputs = useShotInputs(shot.id);
   const materials = materialsOf(inputs.data ?? {});
   const labels = labelsOf(mode, materials, provider?.capabilities);
@@ -168,7 +170,14 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
     return () => window.clearTimeout(id);
   }, [frameNote]);
 
-  const error = generate.error ?? select.error ?? rerun.error ?? jobAction.error ?? delTake.error ?? cleanup.error;
+  const upload = useUploadTake(projectId, shot.id);
+  const onUpload = async () => {
+    const [file] = await platform.pickFiles({ accept: ['video/*', 'image/*'], multiple: false });
+    if (file) upload.mutate(file, { onSuccess: () => setViewingId(undefined) });
+  };
+  const ai = isAiShot(shot);
+
+  const error = generate.error ?? select.error ?? rerun.error ?? jobAction.error ?? delTake.error ?? cleanup.error ?? upload.error ?? updateShot.error;
 
   return (
     <>
@@ -177,17 +186,31 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
           <div className="grow">
             <div className="small dim">第 {scene?.code} 场 / {shot.code}{shot.camera ? ` · ${shot.camera}` : ''}</div>
             <div style={{ fontSize: 18, fontWeight: 600 }}>{shot.description || '（没有描述）'}</div>
+            {(shot.characters?.length || shot.dialogue?.length) ? (
+              <div className="small dim" style={{ marginTop: 4, lineHeight: 1.6 }}>
+                {shot.characters?.length ? <span>角色：{shot.characters.join('、')}　</span> : null}
+                {shot.dialogue?.map((d, i) => <div key={i}>{d.character ? `${d.character}：` : '旁白：'}{d.line}</div>)}
+              </div>
+            ) : null}
           </div>
+          <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setEditing(true)} title="改镜头号、画面描述、景别、时长、角色、台词、开始 / 结束状态">
+            <Pencil size={14} /> 编辑分镜
+          </button>
         </div>
+        {editing && <ShotDialog projectId={projectId} shot={shot} scenes={scenes} onClose={() => setEditing(false)} />}
 
-        <LinkBar shot={shot} prev={prev} hasTail={!!tailRef(labels)} mode={mode}
+        <SourceBar shot={shot} shots={ordered} onChange={(body) => updateShot.mutate({ id: shot.id, ...body })} onGoto={onGoto} />
+
+        {ai && <LinkBar shot={shot} prev={prev} hasTail={!!tailRef(labels)} mode={mode}
           onChange={(link) => updateShot.mutate({ id: shot.id, link: (link as Shot['link']) ?? null })}
-          onGoto={onGoto} />
+          onGoto={onGoto} />}
 
-        <Player take={viewing} shotCode={shot.code} providerName={providerName} currentProvider={provider}
+        {!ai && list.length === 0 ? (
+          <ManualStage shot={shot} shots={ordered} onUpload={onUpload} uploading={upload.isPending} onGoto={onGoto} />
+        ) : <Player take={viewing} shotCode={shot.code} providerName={providerName} currentProvider={provider}
           onSelect={onSelect} onRerun={onRerun} onJob={onJob}
           busy={select.isPending || rerun.isPending || jobAction.isPending || delTake.isPending}
-          onCapture={(t, at) => setFrameAt({ take: t, at })} />
+          onCapture={(t, at) => setFrameAt({ take: t, at })} />}
 
         {frameNote && (
           <div className="row small frame-note" role="status">
@@ -212,6 +235,7 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
           <div className="takes-box col" style={{ gap: 10 }}>
             <div className="row small" style={{ gap: 12 }}>
               <span className="dim grow">Takes · {list.length} 条　点一条放到上方播放器，满意就「选用这条」</span>
+              {!ai && <button className="btn sm ghost" onClick={onUpload} disabled={upload.isPending}><Upload size={14} /> {upload.isPending ? '上传中…' : '再上传一个'}</button>}
               {junk > 0 && (
                 <button className="dim" onClick={() => cleanup.mutate(undefined)} disabled={cleanup.isPending} style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
                   清理失败 / 已取消的 {junk} 条
@@ -224,6 +248,7 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
 
         {error && <div className="error-box">{error.message}</div>}
 
+        {ai && <>
         <VResizeHandle panel={PROMPT_H} label="调整提示词框高度" />
         {/* 提示词 + 生成 */}
         <div className="panel col" style={{ padding: '12px 12px 10px 16px', borderRadius: 22, gap: 8 }}>
@@ -249,6 +274,7 @@ function ShotMain({ projectId, shot, scene, aspect, providers, provider, usable,
             </button>
           </div>
         </div>
+        </>}
       </main>
 
       {/* 生成设置：平时只显示当前值，点开再选 */}
@@ -351,7 +377,14 @@ function ShotInfo({ shot }: { shot: Shot }) {
   if (shot.dialogue?.length) rows.push(['台词', shot.dialogue.map((d) => (d.character ? `${d.character}：${d.line}` : d.line)).join('\n')]);
   if (shot.sfx) rows.push(['音效', shot.sfx]);
   if (shot.duration) rows.push(['分镜时长', `${shot.duration} 秒`]);
-  if (shot.image_prompt) rows.push(['画面提示词', shot.image_prompt]);
+  const gen = shot.generation;
+  if (gen && (gen.mode || gen.assets || gen.seconds)) {
+    const head = [gen.mode ? GENERATION_MODES[gen.mode] ?? gen.mode : '', gen.seconds ? `生成 ${gen.seconds} 秒` : '']
+      .filter(Boolean).join(' · ');
+    rows.push(['生成方式', [head, gen.assets].filter(Boolean).join('\n')]);
+  }
+  if (shot.image_prompt) rows.push([shot.end_image_prompt ? '首帧提示词' : '画面提示词', shot.image_prompt]);
+  if (shot.end_image_prompt) rows.push(['尾帧提示词', shot.end_image_prompt]);
   if (rows.length === 0) return null;
   return (
     <div className="col" style={{ gap: 8, paddingTop: 14, borderTop: '1px solid var(--sf2)' }}>
@@ -398,6 +431,89 @@ function LinkBar({ shot, prev, hasTail, mode, onChange, onGoto }: {
           <button className="btn sm" onClick={() => onGoto(prev)}>去 {prev.code} <ArrowRight size={14} /></button>
         </>
       )}
+    </div>
+  );
+}
+
+/** 画面来源：AI 生成的镜头才走提示词和模型；界面动画、后期包装在别处做好上传；复用直接用别的镜头的成片 */
+function SourceBar({ shot, shots, onChange, onGoto }: {
+  shot: Shot;
+  shots: Shot[];
+  onChange: (body: Partial<Shot>) => void;
+  onGoto: (s: Shot) => void;
+}) {
+  const src = shot.source ?? 'ai';
+  const ref = shots.find((s) => s.id === shot.reuse_of);
+  return (
+    <div className="row small" style={{ gap: 8, flexWrap: 'wrap', marginTop: -4 }}>
+      <Dropdown label="画面来源" value={SOURCE_NAMES[src]?.label ?? src} width={320}>
+        {(close) => Object.entries(SOURCE_NAMES).map(([id, s]) => (
+          <Option key={id} selected={src === id} hint={s.hint} onClick={() => { onChange({ source: id as Shot['source'] }); close(); }}>{s.label}</Option>
+        ))}
+      </Dropdown>
+      {src === 'reuse' && (
+        <Dropdown label="用哪个镜头" value={ref?.code ?? shot.reuse_label ?? '还没选'} width={340}>
+          {(close) => (
+            <div className="col" style={{ maxHeight: 360, overflowY: 'auto' }}>
+              {shots.filter((s) => s.id !== shot.id && s.source !== 'reuse').map((s) => (
+                <Option key={s.id} selected={s.id === shot.reuse_of} hint={s.description}
+                  onClick={() => { onChange({ reuse_of: s.id }); close(); }}>
+                  {s.code}{s.status === 'selected' ? '' : '（还没选用）'}
+                </Option>
+              ))}
+            </div>
+          )}
+        </Dropdown>
+      )}
+      {src === 'reuse' && ref && <button className="btn sm" onClick={() => onGoto(ref)}>去 {ref.code} <ArrowRight size={14} /></button>}
+    </div>
+  );
+}
+
+/** 非 AI 镜头还没有自己的 Take 时，播放器的位置换成这个：说明要做什么、上传做好的文件；复用镜头直接预览借来的成片 */
+function ManualStage({ shot, shots, onUpload, uploading, onGoto }: {
+  shot: Shot;
+  shots: Shot[];
+  onUpload: () => void;
+  uploading: boolean;
+  onGoto: (s: Shot) => void;
+}) {
+  const ref = shots.find((s) => s.id === shot.reuse_of);
+  if (shot.source === 'reuse' && shot.borrowed && shot.selected_url) {
+    const tin = shot.selected_trim_in ?? 0;
+    const tout = shot.selected_trim_out;
+    const range = tout != null ? `，截 ${tin.toFixed(1)}–${tout.toFixed(1)} 秒` : '';
+    return (
+      <div className="col" style={{ gap: 8 }}>
+        <div style={{ background: '#000', borderRadius: 18, overflow: 'hidden' }}>
+          {shot.selected_kind === 'image'
+            ? <img src={shot.selected_url} alt="" style={{ width: '100%', maxHeight: '52vh', objectFit: 'contain', display: 'block' }} />
+            : <video src={`${shot.selected_url}#t=${tin}${tout != null ? `,${tout}` : ''}`} controls muted
+                style={{ width: '100%', maxHeight: '52vh', display: 'block' }} />}
+        </div>
+        <div className="row small dim" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <span className="grow">用的是 {shot.reuse_label} 选用的成片{range}。粗剪和导出都直接用它；想换成自己的文件就上传一个。</span>
+          {ref && <button className="btn sm" onClick={() => onGoto(ref)}>去 {ref.code}</button>}
+          <button className="btn sm ghost" onClick={onUpload} disabled={uploading}><Upload size={14} /> {uploading ? '上传中…' : '上传别的'}</button>
+        </div>
+      </div>
+    );
+  }
+  const what = shot.source === 'reuse'
+    ? (ref ? `要复用 ${ref.code} 的画面，但 ${ref.code} 还没选用成片。去那边选用一条，这里就自动有了。` : '在上面选一下要复用哪个镜头。')
+    : shot.source === 'ui'
+      ? '这是界面动画镜头（手机屏幕之类），在剪映、AE 里做好或者录屏，导出视频传上来。'
+      : '这是后期包装镜头（黑屏字幕、人物卡、分屏、片名），做好的视频或图片传上来；不传也行，导出剪辑素材包时这里会留出空位。';
+  return (
+    <div className="col media-empty" style={{ gap: 12, alignItems: 'center', justifyContent: 'center', minHeight: 220, borderRadius: 18, padding: 24, textAlign: 'center' }}>
+      <div className="small" style={{ maxWidth: 520, lineHeight: 1.7 }}>{what}</div>
+      {shot.duration ? <div className="tiny dim">分镜时长 {shot.duration} 秒</div> : null}
+      <div className="row" style={{ gap: 8 }}>
+        {shot.source === 'reuse' && ref && <button className="btn" onClick={() => onGoto(ref)}>去 {ref.code} <ArrowRight size={14} /></button>}
+        <button className={`btn ${shot.source === 'reuse' ? 'ghost' : 'primary'}`} onClick={onUpload} disabled={uploading}>
+          <Upload size={16} /> {uploading ? '上传中…' : '上传做好的文件'}
+        </button>
+      </div>
     </div>
   );
 }

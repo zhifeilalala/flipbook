@@ -10,7 +10,7 @@ import Dialog from '../../components/Dialog';
 import { Option } from '../../components/Dropdown';
 import MediaThumb from '../../components/MediaThumb';
 import { openViewer, viewItem } from '../../components/Viewer';
-import { copyText } from '../home/shotlistPrompts';
+import { copyText } from '../../lib/clipboard';
 import ImageGenDialog from '../imagegen/ImageGenDialog';
 import { assetItem } from '../shots/materials';
 import LibraryPicker from './LibraryPicker';

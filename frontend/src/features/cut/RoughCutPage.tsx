@@ -7,6 +7,7 @@ import type { Scene, Shot } from '../../api/types';
 import Dropdown, { Option } from '../../components/Dropdown';
 import ClipEditor from './ClipEditor';
 import ExportButton from './ExportButton';
+import PackageExport from './PackageExport';
 import { setCurrentProject } from '../../lib/currentProject';
 import { formatDuration } from '../../lib/format';
 
@@ -224,6 +225,7 @@ export default function RoughCutPage() {
             </>
           )}
         </Dropdown>
+        <PackageExport projectId={projectId} sceneId={sceneId === 'all' ? null : sceneId} sceneName={sceneName} disabled={picked === 0} />
         <ExportButton projectId={projectId} sceneId={sceneId === 'all' ? null : sceneId} disabled={picked === 0} />
       </div>
 

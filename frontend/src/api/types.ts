@@ -21,6 +21,18 @@ export interface Dialogue {
 
 export type ShotLink = 'continuous' | 'match' | 'cut' | 'new';
 
+export type ShotSource = 'ai' | 'ui' | 'post' | 'reuse';
+
+export type GenerationMode = 'first_last' | 'first' | 'reference' | 'text';
+export const GENERATION_MODES: Record<GenerationMode, string> = {
+  first_last: '首尾帧', first: '首帧', reference: '参考生视频', text: '文生',
+};
+export interface ShotGeneration {
+  mode?: GenerationMode | null;
+  assets?: string;            // 用哪些素材：首帧、尾帧怎么做，挂哪些定妆图 / 底板
+  seconds?: number | null;    // 生成时长（可以比成片时长长）
+}
+
 export interface Shot {
   id: string;
   scene_id: string;
@@ -37,10 +49,18 @@ export interface Shot {
   props?: string[] | null;
   styles?: string[] | null;     // 风格 / 版式设定名（字幕卡、抽象画面…）
   image_prompt?: string | null;
+  end_image_prompt?: string | null;   // 尾帧图提示词（首尾帧镜头用）
+  /** 生成方式：首尾帧 / 首帧 / 参考生视频 / 文生，用哪些素材，生成几秒 */
+  generation?: ShotGeneration | null;
   /** 和上一镜怎么接：continuous 动作连续 / match 同一时刻换机位 / cut 同场跳切 / new 换场 */
   link?: ShotLink | null;
   start_state?: string | null;   // 开始时谁在哪、朝向、门窗等状态
   end_state?: string | null;     // 结束时的状态，下一镜要接着它
+  /** 画面来源：ai 交给模型 / ui 界面动画 / post 后期包装 / reuse 复用别的镜头 */
+  source?: ShotSource;
+  reuse_of?: string | null;      // 复用哪个镜头（id）
+  reuse_label?: string | null;   // 那个镜头的编号
+  borrowed?: boolean;            // selected_* 是借原镜头的（复用镜头自己没选用成片）
   status: string;
   selected_take_id: string | null;
   selected_url: string | null;
@@ -142,14 +162,6 @@ export interface Provider {
   ok: boolean;
   message: string;
   capabilities: Capabilities | null;
-}
-
-export interface ImportResult {
-  project_id: string;
-  scenes_created: number;
-  shots_created: number;
-  shots_updated: number;
-  entities_created: number;
 }
 
 export interface GenerateBody {

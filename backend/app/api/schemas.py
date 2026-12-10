@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ORM(BaseModel):
@@ -60,6 +60,9 @@ class ShotCreate(BaseModel):
     sfx: str = ""
     dialogue: list[dict[str, Any]] = Field(default_factory=list)
     characters: list[str] = Field(default_factory=list)
+    props: list[str] = Field(default_factory=list)
+    start_state: str | None = None
+    end_state: str | None = None
 
 
 class ShotUpdate(BaseModel):
@@ -77,11 +80,28 @@ class ShotUpdate(BaseModel):
     link: str | None = None          # 传 "" 清掉
     start_state: str | None = None
     end_state: str | None = None
+    end_image_prompt: str | None = None   # 传 "" 清掉
+    generation: dict[str, Any] | None = None   # {"mode", "assets", "seconds"}
     status: str | None = None
+    source: str | None = None        # ai / ui / post / reuse
+    reuse_of: str | None = None      # 复用哪个镜头（Shot.id），传 "" 清掉
 
 
 class SceneUpdate(BaseModel):
+    code: str | None = None
+    heading: str | None = None
+    time: str | None = None
+    interior: bool | None = None
     location_entity_id: str | None = None   # 传 null 就是去掉这场的场地设定
+
+
+class SceneMove(BaseModel):
+    index: int                              # 挪到第几个（从 0 数）
+
+
+class ShotMove(BaseModel):
+    scene_id: str | None = None             # 挪到哪一场，不填就是原来这场
+    index: int                              # 在那一场里排第几个（从 0 数）
 
 
 class ShotOut(ORM):
@@ -93,6 +113,8 @@ class ShotOut(ORM):
     camera: str
     prompt: str
     image_prompt: str | None = None
+    end_image_prompt: str | None = None  # 尾帧图提示词（首尾帧镜头用）
+    generation: dict[str, Any] | None = None   # 生成方式：mode first_last / first / reference / text，assets，seconds
     negative: str | None
     duration: float | None
     sfx: str
@@ -103,6 +125,15 @@ class ShotOut(ORM):
     link: str | None = None
     start_state: str | None = None
     end_state: str | None = None
+    source: str = "ai"                   # 画面来源：ai / ui 界面动画 / post 后期包装 / reuse 复用
+    reuse_of: str | None = None          # 复用哪个镜头（Shot.id）
+    reuse_label: str | None = None       # 那个镜头的编号，如 P03-18
+    borrowed: bool = False               # selected_* 是从复用的原镜头借来的（自己没有选用的成片）
+
+    @field_validator("source", mode="before")
+    @classmethod
+    def _source(cls, v: Any) -> Any:
+        return v or "ai"          # 旧数据库里新加的列是空的
     status: str
     selected_take_id: str | None
     selected_url: str | None = None      # 选定 Take 的视频地址，列表缩略和胶片条用
@@ -112,14 +143,6 @@ class ShotOut(ORM):
     selected_trim_in: float | None = None    # 粗剪里只用 [in, out] 这一段
     selected_trim_out: float | None = None
     take_count: int = 0
-
-
-class ImportResult(BaseModel):
-    project_id: str
-    scenes_created: int
-    shots_created: int
-    shots_updated: int
-    entities_created: int
 
 
 class SceneOut(ORM):

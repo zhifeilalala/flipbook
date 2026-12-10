@@ -1,12 +1,11 @@
-import { ArrowLeft, Play, Plus, Search, Upload } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, CornerDownRight, FolderInput, ListPlus, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { posterUrl } from '../../api/client';
-import { useCreateShot, useUpdateProject } from '../../api/hooks';
+import { useMove, useUpdateProject } from '../../api/hooks';
 import type { Project, Scene, Shot } from '../../api/types';
-import Dialog from '../../components/Dialog';
-import { LINK_NAMES, STATUS_NAMES } from '../../lib/format';
-import ImportDialog from '../home/ImportDialog';
+import { isAiShot, LINK_NAMES, shotStatusText, SOURCE_NAMES } from '../../lib/format';
+import { DeleteConfirm, RowMenu, SceneDialog, ShotDialog, type MenuItem } from './ShotManage';
 import ResizeHandle, { LIST_PANEL } from '../../components/ResizeHandle';
 
 function sceneTitle(sc: Scene): string {
@@ -18,15 +17,18 @@ export function statusDot(status: string): string {
   return status === 'selected' ? 'ok' : status === 'generating' ? 'run' : status === 'queued' ? 'queue' : status === 'review' ? 'review' : status === 'failed' ? 'err' : '';
 }
 
-type FilterId = 'all' | 'todo' | 'pending' | 'failed' | 'running' | 'review' | 'noprompt';
+type FilterId = 'all' | 'todo' | 'pending' | 'failed' | 'running' | 'review' | 'noprompt' | 'manual';
+/** 镜头已经有画面了：自己选定了一条，或者是复用镜头、借到了原镜头的成片 */
+const done = (s: Shot) => s.status === 'selected' || !!s.borrowed;
 const FILTERS: { id: FilterId; label: string; hint: string; test: (s: Shot) => boolean }[] = [
   { id: 'all', label: '全部', hint: '所有镜头', test: () => true },
-  { id: 'todo', label: '未选定', hint: '还没选定成片的镜头（包括没生成、生成中、失败、待挑选）', test: (s) => s.status !== 'selected' },
-  { id: 'pending', label: '未生成', hint: '还没生成过的镜头（待生成）', test: (s) => s.status === 'pending' },
+  { id: 'todo', label: '未选定', hint: '还没选定成片的镜头（包括没生成、生成中、失败、待挑选，和还没上传的界面 / 包装镜头）', test: (s) => !done(s) },
+  { id: 'pending', label: '未生成', hint: '要 AI 生成、还没生成过的镜头', test: (s) => isAiShot(s) && s.status === 'pending' },
   { id: 'failed', label: '失败', hint: '生成失败的镜头', test: (s) => s.status === 'failed' },
   { id: 'running', label: '进行中', hint: '排队中或正在生成', test: (s) => s.status === 'queued' || s.status === 'generating' },
   { id: 'review', label: '待挑选', hint: '已经生成好，等你选用一条', test: (s) => s.status === 'review' },
-  { id: 'noprompt', label: '缺提示词', hint: '分镜里没有视频提示词的镜头', test: (s) => !s.prompt?.trim() },
+  { id: 'noprompt', label: '缺提示词', hint: '要 AI 生成、分镜里却没有视频提示词的镜头', test: (s) => isAiShot(s) && !s.prompt?.trim() },
+  { id: 'manual', label: '非 AI', hint: '界面动画、后期包装、复用的镜头：在别处做好上传，或直接用别的镜头的成片', test: (s) => !isAiShot(s) },
 ];
 
 /** 未生成 / 失败 / 进行中 / 待挑选 都是「未选定」的一部分：数量和未选定一样，说明是同一批镜头，就只留「未选定」，不显示两个一样的标签 */
@@ -41,8 +43,11 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
   onPick: (shot: Shot) => void;
 }) {
   const [q, setQ] = useState('');
-  const [adding, setAdding] = useState(false);
-  const [merging, setMerging] = useState(false);
+  // 弹窗：新建 / 编辑场次，新建 / 插入镜头，删除确认
+  const [sceneDlg, setSceneDlg] = useState<{ scene?: Scene } | null>(null);
+  const [shotDlg, setShotDlg] = useState<{ sceneId?: string; afterId?: string } | null>(null);
+  const [deleting, setDeleting] = useState<{ kind: 'shot'; shot: Shot } | { kind: 'scene'; scene: Scene } | null>(null);
+  const move = useMove(project?.id ?? '');
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState('');
   const updateProject = useUpdateProject();
@@ -76,8 +81,53 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
         ...sc,
         shots: sc.shots.filter((s) => test(s) && (!k || `${s.code} ${s.description} ${s.prompt}`.toLowerCase().includes(k))),
       }))
-      .filter((sc) => sc.shots.length > 0);
+      // 没在搜索、没在筛选时，空的场次也显示，好往里加镜头
+      .filter((sc) => sc.shots.length > 0 || (!k && filter === 'all'));
   }, [scenes, q, filter]);
+
+  const allShots = useMemo(() => scenes.flatMap((sc) => sc.shots), [scenes]);
+  /** 删掉当前镜头后，跳到它后面一个（没有就前面一个） */
+  const afterDelete = (gone: Shot[]) => {
+    if (!currentId || !gone.some((s) => s.id === currentId)) return;
+    const ids = new Set(gone.map((s) => s.id));
+    const i = allShots.findIndex((s) => s.id === currentId);
+    const next = allShots.slice(i + 1).find((s) => !ids.has(s.id)) ?? allShots.slice(0, i).reverse().find((s) => !ids.has(s.id));
+    if (next) onPick(next);
+  };
+
+  const sceneMenu = (sc: Scene, i: number): MenuItem[] => [
+    { label: '编辑场次信息', icon: <Pencil size={14} />, onClick: () => setSceneDlg({ scene: sc }) },
+    { label: '在这场加镜头', icon: <Plus size={14} />, onClick: () => setShotDlg({ sceneId: sc.id }) },
+    'sep',
+    { label: '上移这一场', icon: <ArrowUp size={14} />, disabled: i === 0, onClick: () => move.mutate({ kind: 'scene', id: sc.id, index: i - 1 }) },
+    { label: '下移这一场', icon: <ArrowDown size={14} />, disabled: i === scenes.length - 1, onClick: () => move.mutate({ kind: 'scene', id: sc.id, index: i + 1 }) },
+    'sep',
+    { label: '删除这一场', icon: <Trash2 size={14} />, danger: true, onClick: () => setDeleting({ kind: 'scene', scene: sc }) },
+  ];
+
+  const shotMenu = (sc: Scene, s: Shot): MenuItem[] => {
+    const si = scenes.findIndex((x) => x.id === sc.id);
+    const i = sc.shots.findIndex((x) => x.id === s.id);
+    const prevScene = scenes[si - 1];
+    const nextScene = scenes[si + 1];
+    // 在场内上下移；到了场的头 / 尾就移进相邻的那场
+    const up = i > 0 ? { index: i - 1 } : prevScene ? { scene_id: prevScene.id, index: prevScene.shots.length } : null;
+    const down = i < sc.shots.length - 1 ? { index: i + 1 } : nextScene ? { scene_id: nextScene.id, index: 0 } : null;
+    return [
+      { label: '在后面插入镜头', icon: <CornerDownRight size={14} />, onClick: () => setShotDlg({ afterId: s.id }) },
+      'sep',
+      { label: i > 0 || !prevScene ? '上移' : `上移到第 ${prevScene.code} 场`, icon: <ArrowUp size={14} />, disabled: !up,
+        onClick: () => up && move.mutate({ kind: 'shot', id: s.id, ...up }) },
+      { label: i < sc.shots.length - 1 || !nextScene ? '下移' : `下移到第 ${nextScene.code} 场`, icon: <ArrowDown size={14} />, disabled: !down,
+        onClick: () => down && move.mutate({ kind: 'shot', id: s.id, ...down }) },
+      ...scenes.filter((x) => x.id !== sc.id).slice(0, 6).map((x): MenuItem => ({
+        label: `移到第 ${x.code} 场末尾`, icon: <FolderInput size={14} />,
+        onClick: () => move.mutate({ kind: 'shot', id: s.id, scene_id: x.id, index: x.shots.length }),
+      })),
+      'sep',
+      { label: '删除镜头', icon: <Trash2 size={14} />, danger: true, onClick: () => setDeleting({ kind: 'shot', shot: s }) },
+    ];
+  };
 
   return (
     <aside className="panel col ws-list" aria-label="场景与镜头">
@@ -128,21 +178,31 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
       <div className="scroll col" style={{ gap: 2, flex: 1 }}>
         {filtered.map((sc) => (
           <div key={sc.id} className="col" style={{ gap: 2 }}>
-            <div className="small dim ellipsis" style={{ padding: '10px 8px 4px' }} title={sc.heading}>
-              第 {sc.code} 场{sceneTitle(sc)}
+            <div className="row hover-row" style={{ padding: '10px 2px 4px 8px', gap: 4 }}>
+              <div className="small dim ellipsis grow" title={[sc.heading, sc.time, sc.interior == null ? '' : sc.interior ? '内景' : '外景'].filter(Boolean).join(' · ')}>
+                第 {sc.code} 场{sceneTitle(sc)}
+              </div>
+              {project && <RowMenu label={`第 ${sc.code} 场的操作`} items={sceneMenu(sc, scenes.findIndex((x) => x.id === sc.id))} />}
             </div>
+            {sc.shots.length === 0 && (
+              <button className="small dim row" style={{ padding: '6px 10px', gap: 6 }} onClick={() => setShotDlg({ sceneId: sc.id })}>
+                <Plus size={13} /> 这场还没有镜头，加一个
+              </button>
+            )}
             {sc.shots.map((s) => (
-              <button key={s.id} id={`shot-item-${s.id}`} onClick={() => onPick(s)} className="row"
-                style={{ padding: 8, borderRadius: 14, textAlign: 'left', gap: 10, background: s.id === currentId ? 'var(--sf2)' : undefined }}>
+              <div key={s.id} className="row hover-row" style={{ borderRadius: 14, gap: 0, paddingRight: 4, background: s.id === currentId ? 'var(--sf2)' : undefined }}>
+              <button id={`shot-item-${s.id}`} onClick={() => onPick(s)} className="row grow"
+                style={{ padding: 8, borderRadius: 14, textAlign: 'left', gap: 10, minWidth: 0 }}>
                 <div className="media-empty" style={{ width: 56, height: 32, borderRadius: 8, flex: 'none', overflow: 'hidden' }}>
                   {s.selected_url && <video src={posterUrl(s.selected_url)} muted preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
                 </div>
                 <div className="grow">
                   <div className="row" style={{ gap: 6, fontSize: 13, fontWeight: 500 }}>
                     {s.code}
-                    <span className={`dot ${statusDot(s.status)}`} style={{ width: 6, height: 6 }} />
-                    <span className="tiny dim" style={{ fontWeight: 400, color: s.status === 'failed' ? 'var(--err)' : undefined }}>{STATUS_NAMES[s.status] ?? s.status}</span>
-                    {!s.prompt?.trim() && <span className="tiny" style={{ fontWeight: 400, color: 'var(--warn)' }}>· 缺提示词</span>}
+                    <span className={`dot ${s.borrowed ? 'ok' : statusDot(s.status)}`} style={{ width: 6, height: 6 }} />
+                    <span className="tiny dim" style={{ fontWeight: 400, color: s.status === 'failed' ? 'var(--err)' : undefined }}>{shotStatusText(s)}</span>
+                    {!isAiShot(s) && <span className="source-tag tiny" title={SOURCE_NAMES[s.source!]?.hint}>{SOURCE_NAMES[s.source!]?.label ?? s.source}</span>}
+                    {isAiShot(s) && !s.prompt?.trim() && <span className="tiny" style={{ fontWeight: 400, color: 'var(--warn)' }}>· 缺提示词</span>}
                     {s.link && LINK_NAMES[s.link]?.needsTail && (
                       <span className="tiny dim" style={{ fontWeight: 400 }} title={`和上一镜：${LINK_NAMES[s.link].label}`}>· 接上一镜</span>
                     )}
@@ -150,59 +210,30 @@ export default function ShotList({ project, scenes, currentId, onPick }: {
                   <div className="small dim ellipsis">{s.description || '（没有描述）'}</div>
                 </div>
               </button>
+              {project && <RowMenu label={`镜头 ${s.code} 的操作`} items={shotMenu(sc, s)} />}
+              </div>
             ))}
           </div>
         ))}
-        {scenes.length === 0 && <div className="small dim" style={{ padding: 8 }}>还没有镜头。新建一个，或合并一份分镜 JSON。</div>}
+        {scenes.length === 0 && <div className="small dim" style={{ padding: 8 }}>还没有场次。先「新建场次」，再往里加镜头。</div>}
         {scenes.length > 0 && filtered.length === 0 && <div className="small dim" style={{ padding: 8 }}>没有符合的镜头。</div>}
       </div>
 
       <div className="row">
-        <button className="btn sm ghost grow" onClick={() => setAdding(true)}><Plus size={14} /> 新建镜头</button>
-        <button className="btn sm ghost grow" onClick={() => setMerging(true)}><Upload size={14} /> 合并分镜</button>
+        <button className="btn sm ghost grow" onClick={() => setSceneDlg({})}><ListPlus size={14} /> 新建场次</button>
+        <button className="btn sm ghost grow" onClick={() => setShotDlg({})}><Plus size={14} /> 新建镜头</button>
       </div>
+      {move.error && <div className="error-box small">{move.error.message}</div>}
 
-      {adding && project && <NewShotDialog projectId={project.id} scenes={scenes} onClose={() => setAdding(false)} onCreated={onPick} />}
-      {merging && project && <ImportDialog projectId={project.id} onClose={() => setMerging(false)} />}
-    </aside>
-  );
-}
-
-function NewShotDialog({ projectId, scenes, onClose, onCreated }: {
-  projectId: string;
-  scenes: Scene[];
-  onClose: () => void;
-  onCreated: (s: Shot) => void;
-}) {
-  const [description, setDescription] = useState('');
-  const [sceneId, setSceneId] = useState(scenes.at(-1)?.id ?? '');
-  const create = useCreateShot(projectId);
-  const submit = () =>
-    create.mutate(
-      { description: description.trim(), scene_id: sceneId || undefined },
-      { onSuccess: (s) => { onCreated(s); onClose(); } },
-    );
-
-  return (
-    <Dialog title="新建镜头" onClose={onClose} width={480}>
-      {scenes.length > 0 && (
-        <label className="col" style={{ gap: 6 }}>
-          <span className="label">放在哪一场</span>
-          <select className="field" value={sceneId} onChange={(e) => setSceneId(e.target.value)}>
-            {scenes.map((sc) => <option key={sc.id} value={sc.id}>第 {sc.code} 场 {sc.heading}</option>)}
-          </select>
-        </label>
+      {sceneDlg && project && <SceneDialog projectId={project.id} scene={sceneDlg.scene} onClose={() => setSceneDlg(null)} />}
+      {shotDlg && project && (
+        <ShotDialog projectId={project.id} scenes={scenes} sceneId={shotDlg.sceneId} afterId={shotDlg.afterId}
+          onClose={() => setShotDlg(null)} onSaved={onPick} />
       )}
-      <label className="col" style={{ gap: 6 }}>
-        <span className="label">画面描述</span>
-        <textarea className="field" rows={3} autoFocus value={description} onChange={(e) => setDescription(e.target.value)} />
-      </label>
-      {create.error && <div className="error-box">{create.error.message}</div>}
-      <div className="row">
-        <div className="spacer" />
-        <button className="btn ghost" onClick={onClose}>取消</button>
-        <button className="btn primary" disabled={!description.trim() || create.isPending} onClick={submit}>创建</button>
-      </div>
-    </Dialog>
+      {deleting && project && (
+        <DeleteConfirm projectId={project.id} target={deleting} onClose={() => setDeleting(null)}
+          onDeleted={() => afterDelete(deleting.kind === 'shot' ? [deleting.shot] : deleting.scene.shots)} />
+      )}
+    </aside>
   );
 }

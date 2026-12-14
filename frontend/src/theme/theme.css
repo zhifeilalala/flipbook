@@ -313,46 +313,29 @@ textarea.field { height: auto; padding: 10px 14px; line-height: 1.6; resize: ver
 .take-del.armed { background: var(--err); color: #fff; }
 @media (hover: none) { .take-del { opacity: .85; } }
 
-/* 模型与密钥：左边列表 | 右边详情 */
-.app > main.models { display: flex; gap: 12px; align-items: flex-start; flex: 1; min-width: 0; padding: 0; }
-.models-list { flex: 0 0 300px; gap: 4px; padding: 18px 14px; position: sticky; top: 12px; min-height: calc(100vh - 24px); }
-.models-item {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; border-radius: 14px;
-  cursor: pointer; font-size: 13px; color: var(--tx); background: none;
+/* 模型与密钥：一栏，两张卡片 */
+.app > main.models-page { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 28px 20px 40px; max-width: 820px; margin: 0 auto; width: 100%; }
+.models-head h1 { font-size: 24px; font-weight: 600; margin: 0 0 6px; }
+.models-card { padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.models-card-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 8px 14px; }
+.models-row { padding: 10px 10px 10px 12px; border-radius: 14px; font-size: 14px; }
+.models-row:hover { background: var(--sf2); }
+.models-row.off { opacity: .55; }
+.models-row.off:hover { opacity: .8; }
+.models-icon {
+  position: relative; flex: none; width: 36px; height: 36px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center; background: var(--in); color: var(--dim);
 }
-.models-item:hover { background: var(--sf2); }
-.models-item.on { background: var(--accs); }
-.models-item .switch { transform: scale(.85); }
-.models-detail { flex: 1 1 520px; min-width: 0; gap: 18px; padding: 24px 26px; min-height: calc(100vh - 24px); }
-.stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.stat { padding: 14px 16px; border-radius: 16px; background: var(--in); min-width: 0; }
-.stat > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.block { padding: 16px 18px; border-radius: 18px; background: var(--in); min-width: 0; }
-.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 20px; }
-.recent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
-.recent-item { gap: 6px; border-radius: 12px; }
-.recent-item:hover { opacity: .85; }
+.models-icon .dot { position: absolute; right: -1px; bottom: -1px; box-shadow: 0 0 0 2px var(--sf); }
+.models-actions { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.models-actions .icon-btn { width: 32px; height: 32px; }
+.models-row:hover .models-actions, .models-actions:focus-within { opacity: 1; }
+@media (hover: none) { .models-actions { opacity: 1; } }
+.models-result { padding: 6px 0 0 48px; line-height: 1.6; }
+.models-empty { align-items: center; gap: 6px; padding: 28px 16px 32px; color: var(--dim); text-align: center; }
+.models-empty > div:first-of-type { color: var(--tx); font-size: 14px; }
 .chip.acc { background: var(--accs); color: var(--acc); }
 .mono { font-family: ui-monospace, Consolas, monospace; }
-@media (max-width: 1100px) {
-  .app > main.models { flex-wrap: wrap; }
-  .models-list { position: static; flex: 1 1 100%; min-height: 0; }
-  .models-detail { min-height: 0; }
-  .stat-row, .detail-grid { grid-template-columns: 1fr 1fr; }
-}
-
-/* 导入分镜：三步 */
-.import-step { display: flex; gap: 14px; align-items: flex-start; }
-.import-num {
-  flex: none; width: 26px; height: 26px; border-radius: 13px; margin-top: -2px;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--accs); color: var(--acc); font-size: 13px; font-weight: 600;
-}
-.code-box {
-  margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--in); color: var(--dim);
-  font: 11.5px/1.55 ui-monospace, Menlo, Consolas, monospace; max-height: 240px; overflow: auto; white-space: pre;
-}
 
 /* 镜头「分镜需要」的素材小胶囊 */
 /* 镜头列表的状态筛选小标签 */

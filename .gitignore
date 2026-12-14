@@ -22,3 +22,7 @@ Thumbs.db
 *.log
 .git-commit-msg.txt
 frontend/.vite/
+
+# 本机编辑器配置与运行时生成的项目数据（含绝对路径 / 帧图）
+.claude/
+projects/
